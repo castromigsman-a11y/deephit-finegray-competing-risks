@@ -51,11 +51,25 @@ suppressPackageStartupMessages({
 })
 
 # --- paths and arguments ----------------------------------------------------
-script_dir <- tryCatch({
+# the project folder is the one that holds scripts/ and data/. look for it next
+# to this script (Rscript or source()), in rstudio's open file, then in the
+# working directory and its parent, so it works however the script is started
+find_root <- function() {
+  cands <- character()
   f <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
-  if (length(f) == 1) dirname(normalizePath(f)) else dirname(normalizePath(sys.frame(1)$ofile))
-}, error = function(e) getwd())
-root <- dirname(script_dir)   # the repository folder, one above scripts/
+  if (length(f) == 1) cands <- c(cands, dirname(dirname(normalizePath(f))))
+  of <- tryCatch(sys.frame(1)$ofile, error = function(e) NULL)
+  if (!is.null(of)) cands <- c(cands, dirname(dirname(normalizePath(of))))
+  if (requireNamespace("rstudioapi", quietly = TRUE) && rstudioapi::isAvailable()) {
+    p <- tryCatch(rstudioapi::getSourceEditorContext()$path, error = function(e) "")
+    if (nzchar(p)) cands <- c(cands, dirname(dirname(normalizePath(p))))
+  }
+  cands <- c(cands, getwd(), dirname(getwd()))
+  for (r in cands) if (file.exists(file.path(r, "scripts", "01_prepare.py"))) return(normalizePath(r))
+  stop("can't find the project folder (the one with scripts/ and data/). ",
+       "start R in that folder, or setwd() to it first")
+}
+root <- find_root()
 
 args <- commandArgs(trailingOnly = TRUE)
 check_only <- "--check-only" %in% args
