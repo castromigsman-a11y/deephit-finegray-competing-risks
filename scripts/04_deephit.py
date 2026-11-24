@@ -20,6 +20,8 @@
 # usage (from the project folder; v2_03_regression.R must have run first,
 # because the folds come from data/v2_cv_folds.csv):
 #   python scripts/04_deephit.py                 everything (tune, primary, seeds)
+#   python scripts/04_deephit.py --cens cycle    the registered cycle-stratified tuning score
+#                                                (writes to data/v2_04_deephit instead of v2_04_deephit_km)
 #   python scripts/04_deephit.py --part tune     only the tuning
 #   python scripts/04_deephit.py --part primary  only the 50 primary fits (needs tuning done)
 #   python scripts/04_deephit.py --part seeds    only the 50 seed fits (needs tuning done)
@@ -27,7 +29,7 @@
 # finished folds / imputations / seeds are skipped on a rerun, so it can be
 # stopped and started again.
 #
-# writes into data/v2_04_deephit/:
+# writes into data/v2_04_deephit_km/ (or data/v2_04_deephit/ with --cens cycle):
 #   tuning_fold1.csv ... tuning_fold5.csv     every optuna trial
 #   best_params_fold1.json ...                chosen hyperparameters per fold
 #   oof_imp01.csv ... oof_imp10.csv           out-of-fold cifs, same columns as v2_03
@@ -228,8 +230,12 @@ def _surv(ut, S, t, strictly_before=False):
 def ipcw_brier(pred, time_, event, cycle, cause, t):
     """brier score for one cause at time t. deaths from the other causes before t
     count as non-events (they stay in, outcome 0). censored before t get weight 0;
-    everyone else is weighted by 1 / censoring survival (kaplan-meier within each
-    nhanes cycle, since censoring here is administrative and depends on entry year)"""
+    everyone else is weighted by 1 / censoring survival (kaplan-meier). 'cycle' gives
+    the strata of that kaplan-meier; pass one value for everyone for the marginal
+    version. NOTE: stratifying by nhanes cycle breaks at 10 years, because cycles from
+    2011 on are never followed that long (censoring survival 0 at the horizon), so
+    their survivors drop out of the score. the weights then sum to ~47% of n at
+    10 years. that is why the default here is the marginal kaplan-meier."""
     w = np.zeros(len(time_))
     for c in np.unique(cycle):
         m = cycle == c
@@ -253,16 +259,22 @@ def main():
     ap.add_argument("--part", choices=["all", "tune", "primary", "seeds"], default="all")
     ap.add_argument("--root", default=root)
     ap.add_argument("--quick", action="store_true", help="smoke test only")
+    ap.add_argument("--cens", choices=["km", "cycle"], default="km",
+                    help="censoring weights in the tuning score: km (default, marginal "
+                         "kaplan-meier) or cycle (the registered cycle-stratified version)")
     args = ap.parse_args()
 
     global N_TRIALS, MAX_EPOCHS, PATIENCE, N_IMPS, N_SEEDS
     v2 = os.path.join(args.root, "data")
-    out = os.path.join(v2, "v2_04_deephit_QUICK" if args.quick else "v2_04_deephit")
+    # km run and the registered cycle run go to different folders, so neither overwrites the other
+    name = "v2_04_deephit_km" if args.cens == "km" else "v2_04_deephit"
+    out = os.path.join(v2, name + "_QUICK" if args.quick else name)
     if args.quick:
         N_TRIALS, MAX_EPOCHS, PATIENCE, N_IMPS, N_SEEDS = 2, 3, 2, 1, 2
     os.makedirs(os.path.join(out, "seeds"), exist_ok=True)
 
     say("v2_04_deephit |", time.strftime("%Y-%m-%d %H:%M"), "| part:", args.part,
+        "| censoring weights:", args.cens,
         "| QUICK TEST" if args.quick else "")
     say("torch", torch.__version__, "| gpu:",
         torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none (cpu)")
@@ -323,7 +335,8 @@ def main():
             sc = Scaler().fit(one_hot(in_tr))
             Xit, yit = sc.transform(one_hot(in_tr)), labels(lt, in_tr)
             Xiv, yiv = sc.transform(one_hot(in_va)), labels(lt, in_va)
-            t_va, e_va, c_va = (in_va.followup_months.values, in_va.event.values, in_va.cycle.values)
+            t_va, e_va = in_va.followup_months.values, in_va.event.values
+            c_va = in_va.cycle.values if args.cens == "cycle" else np.zeros(len(in_va))
 
             def objective(trial):
                 p = {

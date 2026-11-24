@@ -7,8 +7,9 @@
 # on the pooled out-of-fold predictions of all 36,773 adults:
 #   - riskRegression::Score: ipcw brier, ipa (scaled brier vs aalen-johansen),
 #     time-dependent auc, all paired contrasts with influence-function cis.
-#     censoring model: cox stratified by nhanes cycle (= kaplan-meier within
-#     each cycle). deaths from other causes count as non-events.
+#     censoring weights: marginal kaplan-meier (default) or, with --cens cycle,
+#     kaplan-meier within nhanes cycle as first registered. deaths from other
+#     causes count as non-events.
 #   - wolbers et al. (2014) c-index with the same censoring weights
 #   - calibration: austin et al. (2022) fine-gray regression of the outcome on
 #     a 3-knot spline of cloglog(predicted risk) -> ici, e50, e90, curve points;
@@ -20,15 +21,16 @@
 #     (auc 0.01, ipa 1 percentage point) and writes the h1-h5 verdicts
 #   - deephit training noise: sd over the 10 seeds (imputation 1)
 #   - subgroups: sex, age group, race/ethnicity (ipa, auc, calibration-in-the-large)
-#   - sensitivity: marginal kaplan-meier censoring model instead of cycle strata
+#   - sensitivity: the other censoring model (cycle strata, or marginal km)
 # h6 (temporal validation) is in v2_06.
 #
 # usage (from the project folder):
-#   Rscript scripts/05_evaluate.R
+#   Rscript scripts/05_evaluate.R                  marginal km weights, deephit from v2_04_deephit_km
+#   Rscript scripts/05_evaluate.R --cens cycle     the registered cycle-stratified version
 #   Rscript scripts/05_evaluate.R --imps 1:2 --no-subgroups      (quick look)
 # needs: survival, riskRegression, rms, prodlim, data.table, readr
 #
-# writes into data/v2_05_evaluation/:
+# writes into data/v2_05_evaluation_km/ (data/v2_05_evaluation/ with --cens cycle):
 #   performance.csv          every metric per model, cause, horizon (pooled)
 #   contrasts.csv            every registered contrast with ci and class
 #   hypotheses.csv           h1-h5 verdicts
@@ -36,7 +38,8 @@
 #   calibration_curves.csv   points for the calibration plots
 #   seed_sd.csv              deephit metric sd over seeds
 #   subgroups.csv
-#   sensitivity_km.csv       primary contrasts with marginal km censoring
+#   sensitivity_cycle.csv    primary contrasts with the other censoring model
+#                            (sensitivity_km.csv when run with --cens cycle)
 #   per_imputation.csv       unpooled numbers, for checking
 #   v2_05_report.txt
 
@@ -74,11 +77,17 @@ args <- commandArgs(trailingOnly = TRUE)
 argval <- function(flag, default) if (flag %in% args) args[which(args == flag) + 1] else default
 imps   <- eval(parse(text = argval("--imps", "1:10")))
 root   <- argval("--root", root)
-dh_dir <- argval("--dh-dir", file.path(root, "data", "v2_04_deephit"))
+# censoring weights. km (default): marginal kaplan-meier. cycle: kaplan-meier within
+# nhanes cycle, as first registered. the cycle version breaks at 10 years: cycles
+# from 2011 on are never followed that long, so their survivors get no weight and
+# the weights sum to about 47% of n (see "changes after registration")
+CENS   <- argval("--cens", "km")
+stopifnot(CENS %in% c("km", "cycle"))
+dh_dir <- argval("--dh-dir", file.path(root, "data", if (CENS == "km") "v2_04_deephit_km" else "v2_04_deephit"))
 do_subgroups <- !("--no-subgroups" %in% args)
 
 v2_dir  <- file.path(root, "data")
-out_dir <- file.path(v2_dir, "v2_05_evaluation")
+out_dir <- file.path(v2_dir, if (CENS == "km") "v2_05_evaluation_km" else "v2_05_evaluation")
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 TIMES  <- c(60, 120)
@@ -127,8 +136,9 @@ load_preds <- function(m) {
 pcol <- function(model, cause, t) paste0(model, "_", cause, "_", t)
 
 
-# --- censoring weights for the c-index (km within each cycle) --------------
-cens_km <- lapply(split(base, base$cycle), function(d) {
+# --- censoring weights for the c-index (same choice as for Score) ---------
+base[, cstrat := if (CENS == "km") factor("all") else cycle]
+cens_km <- lapply(split(base, base$cstrat), function(d) {
   f <- survfit(Surv(followup_months, event == 0) ~ 1, data = d)
   list(time = f$time, surv = f$surv)
 })
@@ -141,7 +151,7 @@ G_at <- function(cyc, t, before = FALSE) {
   }
   out
 }
-Gm_i <- G_at(base$cycle, base$followup_months, before = TRUE)   # G(T_i-)
+Gm_i <- G_at(base$cstrat, base$followup_months, before = TRUE)   # G(T_i-)
 
 # wolbers et al. (2014) truncated c-index for one cause, ipcw, ties = 1/2
 cindex_wolbers <- function(pred, time, event, cause, tau, cyc) {
@@ -190,16 +200,20 @@ calibrate <- function(pred, time, event, cause, t) {
 
 
 # --- one imputation ---------------------------------------------------------
-score_one <- function(p, d, cause_name, t, cens_formula, contrasts = TRUE) {
+score_one <- function(p, d, cause_name, t, cens_formula, contrasts = TRUE,
+                      cens_model = if (length(all.vars(cens_formula)) > 2) "cox" else "km") {
   preds <- setNames(lapply(MODELS, function(m) p[[pcol(m, cause_name, t)]]), MODELS)
   Score(preds, formula = cens_formula, data = d, times = t, cause = CAUSES[[cause_name]],
         metrics = c("auc", "brier"), summary = "ipa", null.model = TRUE,
-        contrasts = contrasts, se.fit = TRUE, conf.int = TRUE, cens.model = "cox",
+        contrasts = contrasts, se.fit = TRUE, conf.int = TRUE, cens.model = cens_model,
         conservative = TRUE,   # ignores the censoring-model variance; the full version needs n x n memory
         progress.bar = NULL)
 }
 f_strat <- Hist(followup_months, event) ~ strat(cycle)
 f_km    <- Hist(followup_months, event) ~ 1
+f_main  <- if (CENS == "km") f_km else f_strat     # main analysis
+f_other <- if (CENS == "km") f_strat else f_km     # the other one, as a sensitivity check
+say("censoring weights: ", CENS, if (CENS == "km") " (marginal kaplan-meier)" else " (kaplan-meier within cycle)")
 
 per_imp <- list(); contr <- list(); calib <- list(); curves <- list(); sens <- list()
 for (m in imps) {
@@ -207,7 +221,7 @@ for (m in imps) {
   p <- load_preds(m)
   d <- data.frame(base)
   for (cn in names(CAUSES)) for (t in TIMES) {
-    s <- score_one(p, d, cn, t, f_strat)
+    s <- score_one(p, d, cn, t, f_main)
     b <- as.data.frame(s$Brier$score); a <- as.data.frame(s$AUC$score)
     bnull <- b$Brier[b$model == "Null model"]
     for (mod in MODELS) {
@@ -216,7 +230,7 @@ for (m in imps) {
         metric = c("Brier", "IPA", "AUC", "Cindex"),
         est = c(b$Brier[b$model == mod], b$IPA[b$model == mod], a$AUC[a$model == mod],
                 cindex_wolbers(p[[pcol(mod, cn, t)]], d$followup_months, d$event,
-                               CAUSES[[cn]], t, d$cycle)),
+                               CAUSES[[cn]], t, d$cstrat)),
         se = c(b$se[b$model == mod], b$se[b$model == mod] / bnull, a$se[a$model == mod], NA))
     }
     # contrasts: delta = model - reference. ipa difference = -delta brier / null brier
@@ -249,9 +263,9 @@ for (m in imps) {
       if (!is.null(cal)) curves[[length(curves) + 1]] <-
         data.frame(imp = m, cause = cn, time = t, model = mod, cal$curve)
     }
-    # sensitivity: marginal km censoring, primary horizon only
+    # sensitivity: the other censoring model, primary horizon only
     if (t == 120) {
-      s2 <- score_one(p, d, cn, t, f_km)
+      s2 <- score_one(p, d, cn, t, f_other)
       bc2 <- as.data.frame(s2$Brier$contrasts); ac2 <- as.data.frame(s2$AUC$contrasts)
       bn2 <- s2$Brier$score$Brier[s2$Brier$score$model == "Null model"]
       for (i in seq_len(nrow(CONTRASTS))) {
@@ -304,9 +318,10 @@ if (length(seed_files)) {
   for (f in seed_files) {
     sp <- fread(f); sp <- sp[match(base$SEQN, sp$SEQN)]
     for (cn in names(CAUSES)) for (t in TIMES) {
-      s <- Score(list(deephit = sp[[pcol("deephit", cn, t)]]), formula = f_strat, data = data.frame(base),
+      s <- Score(list(deephit = sp[[pcol("deephit", cn, t)]]), formula = f_main, data = data.frame(base),
                  times = t, cause = CAUSES[[cn]], metrics = c("auc", "brier"), summary = "ipa",
-                 null.model = TRUE, se.fit = FALSE, cens.model = "cox", conservative = TRUE,
+                 null.model = TRUE, se.fit = FALSE, conservative = TRUE,
+                 cens.model = if (CENS == "km") "km" else "cox",
                  progress.bar = NULL)
       b <- as.data.frame(s$Brier$score); a <- as.data.frame(s$AUC$score)
       ss[[length(ss) + 1]] <- data.frame(seed = basename(f), cause = cn, time = t,
@@ -353,7 +368,7 @@ write_csv(aggregate(cbind(predicted, observed) ~ model + cause + time + pct, cur
 # sensitivity: km censoring
 sens_p <- pool_by(sens, c("h", "model", "ref", "metric", "cause", "time"))
 sens_p$class <- classify(sens_p$lower, sens_p$upper, THR[sens_p$metric])
-write_csv(sens_p, file.path(out_dir, "sensitivity_km.csv"))
+write_csv(sens_p, file.path(out_dir, if (CENS == "km") "sensitivity_cycle.csv" else "sensitivity_km.csv"))
 
 
 # --- subgroups ----------------------------------------------------------------
@@ -367,7 +382,7 @@ if (do_subgroups) {
       rows <- which(base[[v]] == lev)
       d <- data.frame(base[rows]); pp <- p[rows]
       for (cn in names(CAUSES)) for (t in TIMES) {
-        s <- tryCatch(score_one(pp, d, cn, t, f_strat, contrasts = FALSE), error = function(e) NULL)
+        s <- tryCatch(score_one(pp, d, cn, t, f_main, contrasts = FALSE), error = function(e) NULL)
         if (is.null(s)) next
         b <- as.data.frame(s$Brier$score); a <- as.data.frame(s$AUC$score)
         aj <- prodlim(Hist(followup_months, event) ~ 1, data = d)
