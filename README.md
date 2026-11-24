@@ -1,0 +1,51 @@
+# DeepHit vs regression models for competing-risks mortality prediction (NHANES 2005–2018)
+
+Code for a pre-registered comparison of a deep-learning competing-risks model (DeepHit) with Fine-Gray, Fine-Gray with splines, cause-specific Cox and an age + sex model. All five predict the 5- and 10-year risk of cardiovascular and cancer death in 36,773 US adults.
+
+**Analysis plan registered before any model was fitted:** [osf.io/ahjt4](https://osf.io/ahjt4) (24 November 2026). Changes made after registration will be added to the registration as dated updates.
+
+## Data
+
+- **Source:** NHANES 2005–2018 (seven cycles), linked to the NCHS 2019 public-use mortality files, with follow-up to 31 December 2019. Every file is public and downloaded by `01_prepare.py` directly from the CDC.
+- **Cohort:** adults aged 18 or older, eligible for mortality linkage, with known vital status and follow-up, who attended the examination and reported no previous cancer.
+- **Outcomes:** cardiovascular death (heart disease and cerebrovascular disease), cancer death, and death from other causes as a competing event.
+- **Predictors:** 19 standard clinical and demographic variables. Missing values are imputed with MICE (20 datasets).
+
+## How to run
+
+Run the scripts in order from the repository folder. Each script writes into `data/`, which is not tracked by git.
+
+```bash
+python  scripts/01_prepare.py      # cohort + predictors from the raw CDC files (needs internet)
+Rscript scripts/02_impute.R        # MICE, 20 imputations (~1 h)
+Rscript scripts/03_regression.R    # folds + regression models, out-of-fold predictions (~25 min)
+python  scripts/04_deephit.py      # DeepHit: nested tuning, 10 imputations, 10 seeds (GPU, several hours)
+Rscript scripts/05_evaluate.R      # IPA, Brier, AUC, C-index, calibration, contrasts, subgroups (~30 min)
+```
+
+**Stopping and resuming.** Steps 3 and 4 skip work that is already finished, so they can be stopped and restarted. `03b_check_warnings.R` is a diagnostic for convergence warnings and is not part of the main pipeline.
+
+**Pipeline check.** `03_regression.R` starts with a check that its Fine-Gray code reproduces the C-index of the MSc thesis this study grew out of. That check needs the thesis files `nhanes_imputed_stacked.csv` and `cv_fold_indices.csv` (`--thesis-dir <folder>`). Without them, the script uses the recorded result in `data/v2_03_pipeline_check.csv`.
+
+### Requirements
+
+- **R ≥ 4.3** with `survival`, `riskRegression`, `prodlim`, `rms`, `mice`, `readr`, `data.table`
+- **Python ≥ 3.10** with the packages in [`requirements.txt`](requirements.txt)
+- A GPU for step 4
+
+All random seeds are fixed (2024, and the imputation or seed number for DeepHit).
+
+## Relation to the MSc thesis
+
+The study started as an MSc thesis (Machado Castro, 2026, Universitat Oberta de Catalunya and University of Barcelona; code at [doi:10.5281/zenodo.23483910](https://doi.org/10.5281/zenodo.23483910)). This repository is a separate, corrected analysis and does not depend on the thesis code. Rebuilding the data from the raw files showed four problems in the thesis data:
+
+- the prior-cancer exclusion was never applied, so 3,620 adults with a previous cancer were included;
+- glucose mixed fasting and non-fasting measurements;
+- the alcohol variable changed meaning between cycles;
+- a diastolic blood pressure of 0 mmHg was treated as a real value.
+
+All four are corrected here.
+
+## License
+
+MIT

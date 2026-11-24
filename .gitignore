@@ -1,0 +1,17 @@
+# data and results (rebuilt by the scripts; NHANES data come from the CDC)
+data/
+*.csv
+*.xpt
+*.dat
+*.pt
+*.npy
+*.pkl
+
+# Python / R
+__pycache__/
+.ipynb_checkpoints/
+.venv/
+.idea/
+.Rhistory
+.RData
+.Rproj.user/
