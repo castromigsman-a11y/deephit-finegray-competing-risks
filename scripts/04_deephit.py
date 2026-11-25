@@ -26,6 +26,12 @@
 #   python scripts/04_deephit.py --part primary  only the 50 primary fits (needs tuning done)
 #   python scripts/04_deephit.py --part seeds    only the 50 seed fits (needs tuning done)
 #   python scripts/04_deephit.py --quick         tiny smoke test (2 trials, 3 epochs, 1 imputation)
+#   python scripts/04_deephit.py --part refit_degenerate
+#       post-hoc sensitivity analysis (not registered). finds fits that stopped
+#       learning (the sd of their predictions in the test fold is below 10% of the
+#       median sd over all fits, for either cause), refits only those with seed
+#       + 100 (up to 3 tries) and writes a full copy of the predictions with those
+#       folds replaced to <out>_refit/. the original files are not touched.
 # finished folds / imputations / seeds are skipped on a rerun, so it can be
 # stopped and started again.
 #
@@ -256,7 +262,8 @@ def ipcw_brier(pred, time_, event, cycle, cause, t):
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", choices=["all", "tune", "primary", "seeds"], default="all")
+    ap.add_argument("--part", choices=["all", "tune", "primary", "seeds", "refit_degenerate"],
+                    default="all")
     ap.add_argument("--root", default=root)
     ap.add_argument("--quick", action="store_true", help="smoke test only")
     ap.add_argument("--cens", choices=["km", "cycle"], default="km",
@@ -426,6 +433,65 @@ def main():
             r.insert(1, "seed", s)
             r.to_csv(path, index=False)
             say(f"seed {s}: {(time.time() - t0) / 60:.1f} min")
+
+
+    # --- post-hoc: refit fits that stopped learning --------------------------------
+    if args.part == "refit_degenerate":
+        dst = out + "_refit"
+        os.makedirs(os.path.join(dst, "seeds"), exist_ok=True)
+        jobs = []  # (relative file, seed used, imputation)
+        for m in range(1, N_IMPS + 1):
+            jobs.append((f"oof_imp{m:02d}.csv", m, m))
+        for sd in range(1, N_SEEDS + 1):
+            jobs.append((os.path.join("seeds", f"oof_seed{sd:02d}.csv"), sd, 1))
+        frames = {rel: pd.read_csv(os.path.join(out, rel)) for rel, _, _ in jobs}
+        spread = []
+        for rel, sd, m in jobs:
+            for k, g in frames[rel].groupby("fold"):
+                spread.append({"file": rel, "seed": sd, "imp": m, "fold": k,
+                               "sd_cv": g.deephit_cv_120.std(), "sd_cancer": g.deephit_cancer_120.std()})
+        spread = pd.DataFrame(spread)
+        ref_cv, ref_ca = spread.sd_cv.median(), spread.sd_cancer.median()
+        def degenerate(sd_cv, sd_ca):
+            return sd_cv < 0.1 * ref_cv or sd_ca < 0.1 * ref_ca
+        bad = spread[[degenerate(a, b) for a, b in zip(spread.sd_cv, spread.sd_cancer)]]
+        say(f"\n--- post-hoc refit of degenerate fits ---")
+        say(f"median prediction sd per fit: cv {ref_cv:.4f}, cancer {ref_ca:.4f}; "
+            f"threshold 10% of that")
+        say(f"degenerate fits: {len(bad)} of {len(spread)}")
+        log = []
+        for _, b in bad.iterrows():
+            d = get_imp(int(b.imp))
+            k = int(b.fold)
+            tr, te = d[d.fold != k], d[d.fold == k]
+            # same early-stopping split as the original fit, only the training seed changes
+            Xt, yt, Xv, yv, Xte, cuts = prepared(tr, te, REFIT_VAL, int(b.seed) + k)
+            new = None
+            for attempt in range(1, 4):
+                s_new = int(b.seed) + 100 * attempt
+                model, ep, vl = train_deephit(Xt, yt, Xv, yv, load_bp(k), cuts, s_new, MAX_EPOCHS, PATIENCE)
+                if model is None:
+                    continue
+                c = cif_at(model, Xte, cuts)
+                ok = not degenerate(np.std(c["deephit_cv_120"], ddof=1), np.std(c["deephit_cancer_120"], ddof=1))
+                log.append({"file": b.file, "fold": k, "old_sd_cv": b.sd_cv, "seed_tried": s_new,
+                            "epochs": ep, "best_val_loss": vl, "ok": ok})
+                say(f"  {b.file} fold {k}: seed {s_new} -> {ep} epochs, val loss {vl:.4f}, "
+                    f"{'ok' if ok else 'still degenerate'}")
+                if ok:
+                    new = c
+                    break
+            if new is not None:
+                f = frames[b.file]
+                rows = (f.fold == k).values
+                order = f.loc[rows, "SEQN"].values
+                pos = pd.Series(np.arange(len(te)), index=te.SEQN.values).loc[order].values
+                for col, v in new.items():
+                    f.loc[rows, col] = v[pos]
+        for rel, f in frames.items():
+            f.to_csv(os.path.join(dst, rel), index=False)
+        pd.DataFrame(log).to_csv(os.path.join(dst, "refit_log.csv"), index=False)
+        say(f"wrote all prediction files to {dst} (degenerate folds replaced where a refit worked)")
 
     fl = pd.DataFrame(fit_log)
     if len(fl):

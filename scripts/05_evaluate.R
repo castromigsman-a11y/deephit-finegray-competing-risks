@@ -28,6 +28,9 @@
 #   Rscript scripts/05_evaluate.R                  marginal km weights, deephit from v2_04_deephit_km
 #   Rscript scripts/05_evaluate.R --cens cycle     the registered cycle-stratified version
 #   Rscript scripts/05_evaluate.R --imps 1:2 --no-subgroups      (quick look)
+#   Rscript scripts/05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit
+#       post-hoc: deephit with the degenerate fits refitted (see 04_deephit.py --part refit_degenerate)
+# --dh-dir takes a path (relative to the project folder or absolute); --out a folder name inside data/
 # needs: survival, riskRegression, rms, prodlim, data.table, readr
 #
 # writes into data/v2_05_evaluation_km/ (data/v2_05_evaluation/ with --cens cycle):
@@ -84,10 +87,11 @@ root   <- argval("--root", root)
 CENS   <- argval("--cens", "km")
 stopifnot(CENS %in% c("km", "cycle"))
 dh_dir <- argval("--dh-dir", file.path(root, "data", if (CENS == "km") "v2_04_deephit_km" else "v2_04_deephit"))
+if (!grepl("^(/|[A-Za-z]:)", dh_dir)) dh_dir <- file.path(root, dh_dir)
 do_subgroups <- !("--no-subgroups" %in% args)
 
 v2_dir  <- file.path(root, "data")
-out_dir <- file.path(v2_dir, if (CENS == "km") "v2_05_evaluation_km" else "v2_05_evaluation")
+out_dir <- file.path(v2_dir, argval("--out", if (CENS == "km") "v2_05_evaluation_km" else "v2_05_evaluation"))
 dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
 
 TIMES  <- c(60, 120)
