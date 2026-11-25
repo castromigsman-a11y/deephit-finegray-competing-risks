@@ -21,7 +21,14 @@ Rscript scripts/02_impute.R        # MICE, 20 imputations (~1 h)
 Rscript scripts/03_regression.R    # folds + regression models, out-of-fold predictions (~25 min)
 python  scripts/04_deephit.py      # DeepHit: nested tuning, 10 imputations, 10 seeds (GPU, several hours)
 Rscript scripts/05_evaluate.R      # IPA, Brier, AUC, C-index, calibration, contrasts, subgroups (~30 min)
+python  scripts/06a_temporal_deephit.py   # temporal validation, DeepHit: train 2005-2010, test 2011-2014 (GPU, ~1 h)
+Rscript scripts/06b_temporal.R            # temporal validation, all models + scoring at 5 years (~10 min)
 ```
+
+Options that are not part of the default run:
+
+- `04_deephit.py --cens cycle` and `05_evaluate.R --cens cycle` reproduce the analysis exactly as first registered, with censoring weights stratified by NHANES cycle. Those weights are not valid at 10 years (see the registration updates), so the default is marginal Kaplan-Meier weights.
+- `04_deephit.py --part refit_degenerate`, followed by `05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit`, is a post-hoc sensitivity analysis. It refits only the DeepHit fits that stopped learning.
 
 **Stopping and resuming.** Steps 3 and 4 skip work that is already finished, so they can be stopped and restarted. `03b_check_warnings.R` is a diagnostic for convergence warnings and is not part of the main pipeline.
 
