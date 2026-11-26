@@ -144,12 +144,13 @@ for (m in imps) {
                cens.model = "km", conservative = TRUE, progress.bar = NULL)
     b <- as.data.frame(s$Brier$score); a <- as.data.frame(s$AUC$score)
     bnull <- b$Brier[b$model == "Null model"]
+    bvn <- as.data.frame(s$Brier$contrasts); bvn <- bvn[bvn$reference == "Null model", ]
     aj <- as.numeric(predict(prodlim(Hist(followup_months, event) ~ 1, data = ted), times = T5, cause = CAUSES[[cn]]))
     for (mod in MODELS) {
       per[[length(per) + 1]] <- data.frame(imp = m, cause = cn, model = mod,
         metric = c("Brier", "IPA", "AUC"),
         est = c(b$Brier[b$model == mod], b$IPA[b$model == mod], a$AUC[a$model == mod]),
-        se = c(b$se[b$model == mod], b$se[b$model == mod] / bnull, a$se[a$model == mod]))
+        se = c(b$se[b$model == mod], bvn$se[bvn$model == mod] / bnull, a$se[a$model == mod]))
       pr <- p[[paste0(mod, "_", cn)]]
       cal[[length(cal) + 1]] <- data.frame(imp = m, cause = cn, model = mod, mean_pred = mean(pr),
         observed_AJ = aj, OE = aj / mean(pr),

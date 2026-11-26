@@ -23,6 +23,8 @@ python  scripts/04_deephit.py      # DeepHit: nested tuning, 10 imputations, 10 
 Rscript scripts/05_evaluate.R      # IPA, Brier, AUC, C-index, calibration, contrasts, subgroups (~30 min)
 python  scripts/06a_temporal_deephit.py   # temporal validation, DeepHit: train 2005-2010, test 2011-2014 (GPU, ~1 h)
 Rscript scripts/06b_temporal.R            # temporal validation, all models + scoring at 5 years (~10 min)
+python  scripts/07a_sensitivity_deephit.py # sensitivity analyses, DeepHit: complete cases + winsorised predictors (GPU, ~1.5 h)
+Rscript scripts/07b_sensitivity.R         # sensitivity analyses, all models: complete cases, winsorised, 20 imputations, age only (~45 min)
 ```
 
 Options that are not part of the default run:

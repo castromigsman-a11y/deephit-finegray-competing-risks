@@ -228,6 +228,9 @@ for (m in imps) {
     s <- score_one(p, d, cn, t, f_main)
     b <- as.data.frame(s$Brier$score); a <- as.data.frame(s$AUC$score)
     bnull <- b$Brier[b$model == "Null model"]
+    # se of ipa from the paired contrast with the null model (the two brier scores
+    # are strongly correlated, so se(brier) / null brier overstates it)
+    bvn <- as.data.frame(s$Brier$contrasts); bvn <- bvn[bvn$reference == "Null model", ]
     for (mod in MODELS) {
       per_imp[[length(per_imp) + 1]] <- data.frame(
         imp = m, cause = cn, time = t, model = mod,
@@ -235,7 +238,7 @@ for (m in imps) {
         est = c(b$Brier[b$model == mod], b$IPA[b$model == mod], a$AUC[a$model == mod],
                 cindex_wolbers(p[[pcol(mod, cn, t)]], d$followup_months, d$event,
                                CAUSES[[cn]], t, d$cstrat)),
-        se = c(b$se[b$model == mod], b$se[b$model == mod] / bnull, a$se[a$model == mod], NA))
+        se = c(b$se[b$model == mod], bvn$se[bvn$model == mod] / bnull, a$se[a$model == mod], NA))
     }
     # contrasts: delta = model - reference. ipa difference = -delta brier / null brier
     bc <- as.data.frame(s$Brier$contrasts); ac <- as.data.frame(s$AUC$contrasts)
