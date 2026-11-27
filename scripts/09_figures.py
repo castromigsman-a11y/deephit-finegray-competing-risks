@@ -301,7 +301,7 @@ def fig_calibration(cal, cs, out, time_, name, low=None):
     the bottom decile holds 0-3 deaths per cause, so the curve starts at the 10th
     percentile, and the lower half of predictions (about 25 deaths) is shaded so the
     log scale does not make that sparse region look as solid as the rest"""
-    fig, axs = plt.subplots(2, 5, figsize=(W2, 3.3))
+    fig, axs = plt.subplots(2, 5, figsize=(W2, 3.7))
     ticks = [0.1, 0.3, 1, 3, 10, 30]
     for i, cn in enumerate(["cv", "cancer"]):
         sub = cal[(cal.cause == cn) & (cal.time == time_)]
@@ -331,7 +331,7 @@ def fig_calibration(cal, cs, out, time_, name, low=None):
                 ax.set_ylabel(f"{CNAME[cn]}\nobserved (%)")
             if i == 1:
                 ax.set_xlabel("Predicted (%)")
-    fig.tight_layout(w_pad=0.4, h_pad=0.8, rect=(0, 0.07, 1, 1))
+    fig.tight_layout(w_pad=0.4, h_pad=1.6, rect=(0, 0.07, 1, 1))
     note = (f" ({low['cv']} cardiovascular and {low['cancer']} cancer deaths there, Fine-Gray, imputation 1)"
             if low else "")
     fig.text(0.01, 0.0, f"Shaded: lower half of predicted risks{note}.\n"
@@ -565,19 +565,23 @@ def fig_temporal(tp, h6, out):
 
 
 def fig_subgroups(sg, out):
+    """the registered question for subgroups is calibration, so this shows O/E;
+    AUC and IPA by subgroup are in Table S8"""
     sg = sg[(sg.time == 120)]
     levels = [("sex", "Male"), ("sex", "Female"), ("age_group", "<50"), ("age_group", "50-64"), ("age_group", "65+"),
               ("race_ethnicity", "NH White"), ("race_ethnicity", "NH Black"), ("race_ethnicity", "Mexican American"),
               ("race_ethnicity", "Other Hispanic"), ("race_ethnicity", "Other/Multi")]
     fig, axs = plt.subplots(1, 2, figsize=(W2, 3.4), sharex=True, sharey=True)
-    fig.subplots_adjust(left=0.40, right=0.99, wspace=0.08, bottom=0.12, top=0.86)
+    fig.subplots_adjust(left=0.40, right=0.98, wspace=0.08, bottom=0.17, top=0.86)
+    fig.text(0.40, 0.01, "O/E: observed / predicted risk (point estimates); above 1 = the model underpredicts.",
+             fontsize=6.5, color=INK2)
     for ax, cn in zip(axs, ["cv", "cancer"]):
         for i, (g, l) in enumerate(levels):
             y = len(levels) - 1 - i
             for k, m in enumerate(MODELS):
                 r = sg[(sg.subgroup == g) & (sg.level == l) & (sg.cause == cn) & (sg.model == m)]
                 if len(r):
-                    marker(ax, r.AUC.iloc[0], y + (k - 2) * 0.13, m, size=4)
+                    marker(ax, r.OE.iloc[0], y + (k - 2) * 0.13, m, size=4)
         lab = []
         for g, l in levels:
             r = sg[(sg.subgroup == g) & (sg.level == l)]
@@ -588,7 +592,10 @@ def fig_subgroups(sg, out):
             ax.set_yticklabels(lab[::-1], fontsize=6.5)
         ax.grid(axis="y", visible=False)
         ax.set_title(CNAME[cn], loc="left")
-        ax.set_xlabel("10-year AUC (pooled point estimate)")
+        ax.axvline(1, color=INK2, lw=0.7)
+        ax.set_xscale("log")
+        ax.set_xticks([0.5, 0.67, 1, 1.5]); ax.set_xticklabels(["0.5", "0.67", "1", "1.5"]); ax.minorticks_off()
+        ax.set_xlabel("10-year O/E")
     h = [Line2D([], [], marker="o", ls="", color=COL[m], mfc=COL[m] if FILLED[m] else "white", mew=1.2,
                 ms=5, label=MNAME[m]) for m in MODELS]
     fig.legend(handles=h, loc="upper left", ncol=5, bbox_to_anchor=(0.0, 1.0), columnspacing=1.0, handletextpad=0.3)
@@ -677,11 +684,14 @@ def table_performance(perf, cs):
                              "AUC (95% CI)": fmt_ci(*p.loc["AUC", ["est", "lower", "upper"]]),
                              "Brier (95% CI)": fmt_ci(*p.loc["Brier", ["est", "lower", "upper"]], d=4),
                              "Wolbers C (point estimate)": f"{p.loc['Cindex', 'est']:.3f}" if "Cindex" in p.index else "",
+                             "SD between imputations, IPA / AUC": f"{p.loc['IPA', 'sd_between']:.2f} / {p.loc['AUC', 'sd_between']:.4f}",
                              "O/E": f"{c.OE:.2f}", "ICI (×100)": f"{100 * c.ICI:.2f}"})
     return pd.DataFrame(rows)
 
 
-def table_contrasts(con, hyp):
+def table_contrasts(con, hyp, seed):
+    """the seed SD (training noise, imputation 1) goes next to every deephit
+    difference, as registered; the regression models do not depend on a seed"""
     rows = []
     for (h, m, r, met) in CONTRAST_ROWS:
         for cn in ["cv", "cancer"]:
@@ -695,6 +705,7 @@ def table_contrasts(con, hyp):
                              "Metric": "IPA (points)" if met == "IPA" else "AUC",
                              "Cause": CNAME[cn], "Horizon": f"{t // 12} years",
                              "Difference (95% CI)": fmt_ci(x.est, x.lower, x.upper, d=dec(met)),
+                             "DeepHit seed SD": (f"{seed.loc[(cn, t), met]:.{dec(met)}f}" if "deephit" in (m, r) else ""),
                              "Class": x["class"], "Hypothesis verdict": v.iloc[0] if len(v) else ""})
     return pd.DataFrame(rows)
 
@@ -762,7 +773,9 @@ def main():
     tabs = []
     t1 = table1(pre); tabs.append(("Table 1. Characteristics of the cohort by outcome at the end of follow-up (observed values, before imputation)", t1, "table1_characteristics"))
     t2 = table_performance(perf, cs); tabs.append(("Table 2. Performance in 5-fold cross-validation, pooled over 10 imputations", t2, "table2_performance"))
-    t3 = table_contrasts(con, hyp); tabs.append(("Table 3. Registered contrasts and hypothesis verdicts", t3, "table3_contrasts"))
+    sd_ = seed.set_index(["cause", "time"]).rename(columns={"IPA_seed_sd": "IPA", "AUC_seed_sd": "AUC"})[["IPA", "AUC"]]
+    sd_["IPA"] *= 100
+    t3 = table_contrasts(con, hyp, sd_); tabs.append(("Table 3. Registered contrasts and hypothesis verdicts", t3, "table3_contrasts"))
     tt = []
     for cn in ["cv", "cancer"]:
         for m in MODELS:
@@ -807,6 +820,40 @@ def main():
                         "Seeds": lambda x: x.n_seeds})
     tabs.append(("Table S7. DeepHit variability between training seeds (SD over 10 seeds, imputation 1)",
                  sd[["Cause", "Horizon", "IPA SD (points)", "AUC SD", "Seeds"]], "tableS7_seed_sd"))
+    sgt = sg.copy()
+    sgt["Cause"] = sgt.cause.map(CNAME); sgt["Horizon"] = (sgt.time // 12).astype(str) + " years"
+    sgt["Subgroup"] = sgt.subgroup.map({"sex": "Sex", "age_group": "Age group", "race_ethnicity": "Race/ethnicity"})
+    sgt["Model"] = sgt.model.map(MNAME)
+    sgt["IPA (%)"] = (100 * sgt.IPA).round(1); sgt["AUC"] = sgt.AUC.round(3); sgt["O/E"] = sgt.OE.round(2)
+    sgt = sgt.sort_values(["cause", "time", "subgroup", "level", "model"], ascending=[False, False, True, True, True])
+    tabs.append(("Table S8. Performance by subgroup, pooled point estimates over 10 imputations (deaths = events by the horizon)",
+                 sgt[["Cause", "Horizon", "Subgroup", "level", "n", "events", "Model", "IPA (%)", "AUC", "O/E"]]
+                 .rename(columns={"level": "Level", "events": "Deaths"}), "tableS8_subgroups"))
+    ph = pd.read_csv(os.path.join(D, "v2_03_ph_checks.csv"))
+    ph["Model"] = ph.model.map({"fine_gray": "Fine-Gray", "cause_specific_cox": "Cause-specific Cox"})
+    ph["Cause"] = ph.cause.map({**CNAME, "other": "Other death"})
+    ph["Term"] = ph.term.map(lambda t: "Global test" if t == "GLOBAL" else PNAME.get(t, t))
+    ph["χ²"] = ph.chisq.round(2); ph["p"] = ph.p.map(lambda v: "<0.001" if v < 0.001 else f"{v:.3f}")
+    ph = pd.concat([ph[ph.term == "GLOBAL"], ph[ph.term != "GLOBAL"]])
+    tabs.append(("Table S9. Proportional (subdistribution) hazards checks, imputation 1: Grambsch-Therneau score tests (cox.zph) of each predictor's interaction with time (log time for Fine-Gray, Kaplan-Meier time scale for cause-specific Cox)",
+                 ph[["Model", "Cause", "Term", "χ²", "df", "p"]], "tableS9_ph_checks"))
+    sp = os.path.join(D, "v2_07_sensitivity", "results", "performance.csv")
+    if os.path.exists(sp):
+        ao = pd.read_csv(sp)
+        ao = ao[ao.analysis == "age_only"]
+        rows = []
+        for cn in ["cv", "cancer"]:
+            for t in (120, 60):
+                for m in ["ageonly", "agesex", "fg"]:
+                    q = ao[(ao.model == m) & (ao.cause == cn) & (ao.time == t)].set_index("metric")
+                    if not len(q):
+                        continue
+                    rows.append({"Cause": CNAME[cn], "Horizon": f"{t // 12} years", "Model": MNAME[m],
+                                 "IPA, % (95% CI)": fmt_ci(*(100 * q.loc["IPA", ["est", "lower", "upper"]].values), d=1),
+                                 "AUC (95% CI)": fmt_ci(*q.loc["AUC", ["est", "lower", "upper"]].values),
+                                 "Wolbers C (point estimate)": f"{q.loc['Cindex', 'est']:.3f}" if "Cindex" in q.index else "not computed"})
+        tabs.append(("Table S10. Age-only analysis: Fine-Gray with a spline of age only, next to age + sex and Fine-Gray (10 imputations)",
+                     pd.DataFrame(rows), "tableS10_age_only"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)

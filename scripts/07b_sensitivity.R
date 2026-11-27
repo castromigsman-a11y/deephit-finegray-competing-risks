@@ -210,6 +210,30 @@ if ("imp20" %in% ONLY) {
     keep(score(p, d, REG, "imp20", m))
   }
 }
+# wolbers c-index (registered for the age-only analysis), written exactly as in
+# step 5: marginal kaplan-meier censoring weights, ties counted as half
+cindex_km <- function(pred, time, event, cause, tau) {
+  f <- survfit(Surv(time, event == 0) ~ 1)
+  G <- function(t, before = FALSE) { i <- findInterval(t, f$time, left.open = before); ifelse(i == 0, 1, f$surv[pmax(i, 1)]) }
+  Gm <- G(time, before = TRUE)
+  idx <- which(event == cause & time <= tau)
+  num <- den <- 0
+  for (i in idx) {
+    A <- time > time[i]
+    B <- time <= time[i] & event != 0 & event != cause
+    wA <- 1 / (Gm[i] * G(rep(time[i], sum(A))))
+    wA[!is.finite(wA)] <- 0
+    wB <- 1 / (Gm[i] * Gm[B])
+    q <- (pred[i] > pred) + 0.5 * (pred[i] == pred)
+    num <- num + sum(wA * q[A]) + sum(wB * q[B])
+    den <- den + sum(wA) + sum(wB)
+  }
+  num / den
+}
+main_c <- tryCatch(as.data.frame(fread(file.path(data_dir, "v2_05_evaluation_km", "per_imputation.csv"))),
+                   error = function(e) NULL)
+c_check <- numeric()
+
 if ("age_only" %in% ONLY) {
   say("\n--- age only ---")
   for (m in seq_len(min(10, MAXIMP))) {
@@ -217,9 +241,22 @@ if ("age_only" %in% ONLY) {
     p <- cached(sprintf("ageonly_imp%02d", m), function() fit_cv(d, "ageonly"))
     p <- cbind(p, main_oof(m)[, grep("^(agesex|fg)_(cv|cancer)_", names(main_oof(m)))])
     keep(score(p, d, c("ageonly", "agesex", "fg"), "age_only", m))
+    for (cn in names(CAUSES)) for (t in TIMES) for (mod in c("ageonly", "agesex", "fg")) {
+      ci <- cindex_km(p[[paste0(mod, "_", cn, "_", t)]], d$followup_months, d$event, CAUSES[[cn]], t)
+      PER[[length(PER) + 1]] <- data.frame(analysis = "age_only", imp = m, cause = cn, time = t, model = mod,
+                                            metric = "Cindex", est = ci, se = NA_real_)
+      if (mod != "ageonly" && !is.null(main_c)) {
+        ref <- main_c$est[main_c$imp == m & main_c$cause == cn & main_c$time == t & main_c$model == mod & main_c$metric == "Cindex"]
+        if (length(ref)) c_check <- c(c_check, abs(ci - ref))
+      }
+    }
   }
 }
 
+if (length(c_check)) {
+  say(sprintf("\nc-index check: age + sex and fine-gray reproduce step 5 within %.1e", max(c_check)))
+  if (max(c_check) > 1e-8) stop("c-index here differs from step 5")
+}
 per <- do.call(rbind, PER); con <- do.call(rbind, CON)
 rubin <- function(est, se) {
   M <- length(est); qbar <- mean(est)
