@@ -148,7 +148,7 @@ def fig_flow(D, out):
     box(3.2, 9.5, 4.2, 0.55, f"NHANES participants 2005–2018\nn = {first[1]}")
     excl = [(s, d) for s, _, d in steps[1:] if d and d != "0"]
     label = {"age 18 or older": "Younger than 18 years", "eligible for mortality linkage": "Not eligible for mortality linkage",
-             "follow-up from exam > 0": "No follow-up after the examination",
+             "follow-up from exam > 0": "Not examined or no exam follow-up",
              "no previous cancer (MCQ220 != 1)": "Previous cancer diagnosis"}
     y = 8.55
     for s, d in excl:
@@ -263,25 +263,36 @@ def fig_contrasts(con, out):
 
 
 def fig_calibration(cal, cs, out, time_, name):
-    fig, axs = plt.subplots(2, 5, figsize=(W2, 3.2))
+    """log axes: half of the cohort sits below 1% predicted risk, which a linear axis
+    squeezes into the corner. the ticks on the x axis mark the deciles of predicted risk"""
+    fig, axs = plt.subplots(2, 5, figsize=(W2, 3.3))
+    ticks = [0.1, 0.3, 1, 3, 10, 30]
     for i, cn in enumerate(["cv", "cancer"]):
         sub = cal[(cal.cause == cn) & (cal.time == time_)]
-        lim = 100 * max(sub.predicted.max(), sub.observed.max()) * 1.05
+        lo = 0.05
+        hi = 100 * max(sub.predicted.max(), sub.observed.max()) * 1.3
         for j, m in enumerate(MODELS):
             ax = axs[i, j]
             c = sub[sub.model == m].sort_values("pct")
-            ax.plot([0, lim], [0, lim], color=INK2, lw=0.7, ls="--")
+            ax.plot([lo, hi], [lo, hi], color=INK2, lw=0.7, ls="--")
             ax.plot(100 * c.predicted, 100 * c.observed, color=COL[m], ls="-" if FILLED[m] else (0, (3, 1.5)))
             s = cs[(cs.model == m) & (cs.cause == cn) & (cs.time == time_)].iloc[0]
             ax.text(0.04, 0.96, f"O/E {s.OE:.2f}\nICI {100 * s.ICI:.2f}", transform=ax.transAxes, va="top", fontsize=6.5)
-            ax.set_xlim(0, lim); ax.set_ylim(0, lim); ax.set_aspect("equal")
+            dec = c[c.pct.isin(range(10, 100, 10))].predicted * 100
+            ax.plot(dec, np.full(len(dec), lo * 1.15), "|", color=INK2, ms=5, mew=0.8)
+            ax.set_xscale("log"); ax.set_yscale("log")
+            ax.set_xlim(lo, hi); ax.set_ylim(lo, hi); ax.set_aspect("equal")
+            t = [x for x in ticks if lo <= x <= hi]
+            ax.set_xticks(t); ax.set_xticklabels([f"{x:g}" for x in t])
+            ax.set_yticks(t); ax.set_yticklabels([f"{x:g}" for x in t] if j == 0 else [])
+            ax.minorticks_off()
             if i == 0:
                 ax.set_title(MNAME[m], fontsize=7.5)
             if j == 0:
                 ax.set_ylabel(f"{CNAME[cn]}\nobserved (%)")
             if i == 1:
                 ax.set_xlabel("Predicted (%)")
-    fig.tight_layout(w_pad=0.6)
+    fig.tight_layout(w_pad=0.4)
     save(fig, out, name)
 
 
@@ -554,7 +565,7 @@ def fig_hr_vs_shap(coef, S, out):
                 transform=ax.transAxes, fontsize=6.5, color=INK2)
         ax.set_xlim(0.5, 19.5); ax.set_ylim(19.5, -0.3)
         ax.set_xticks([1, 5, 10, 15, 19]); ax.set_yticks([1, 5, 10, 15, 19])
-        ax.set_xlabel("Rank by Fine-Gray |HR − 1| (per unit step)")
+        ax.set_xlabel("Rank by Fine-Gray |HR − 1| (per step in Table S6)")
         ax.set_ylabel("Rank by mean |SHAP|")
         ax.set_title(CNAME[cn], loc="left", pad=24)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
@@ -612,7 +623,7 @@ def table_performance(perf, cs):
                              "IPA (95% CI)": fmt_ci(*p.loc["IPA", ["est", "lower", "upper"]]),
                              "AUC (95% CI)": fmt_ci(*p.loc["AUC", ["est", "lower", "upper"]]),
                              "Brier (95% CI)": fmt_ci(*p.loc["Brier", ["est", "lower", "upper"]], d=4),
-                             "Wolbers C": f"{p.loc['Cindex', 'est']:.3f}" if "Cindex" in p.index else "",
+                             "Wolbers C (point estimate)": f"{p.loc['Cindex', 'est']:.3f}" if "Cindex" in p.index else "",
                              "O/E": f"{c.OE:.2f}", "ICI (×100)": f"{100 * c.ICI:.2f}"})
     return pd.DataFrame(rows)
 
