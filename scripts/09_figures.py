@@ -283,7 +283,19 @@ def fig_contrasts(con, out, name):
     save(fig, out, name)
 
 
-def fig_calibration(cal, cs, out, time_, name):
+def lower_half_deaths(D, pre, time_):
+    """deaths by the horizon among people below the median fine-gray predicted risk
+    (imputation 1): how much evidence the shaded part of the calibration plot rests on"""
+    o = pd.read_csv(os.path.join(D, "v2_03_oof", "oof_imp01.csv")).merge(
+        pre[["SEQN", "event", "followup_months"]], on="SEQN")
+    out = {}
+    for cn, c in (("cv", 1), ("cancer", 2)):
+        p = o[f"fg_{cn}_{time_}"]
+        out[cn] = int(((p <= p.median()) & (o.event == c) & (o.followup_months <= time_)).sum())
+    return out
+
+
+def fig_calibration(cal, cs, out, time_, name, low=None):
     """log axes: half of the cohort sits below 1% predicted risk, which a linear axis
     squeezes into the corner. the ticks on the x axis mark the deciles of predicted risk.
     the bottom decile holds 0-3 deaths per cause, so the curve starts at the 10th
@@ -319,9 +331,11 @@ def fig_calibration(cal, cs, out, time_, name):
                 ax.set_ylabel(f"{CNAME[cn]}\nobserved (%)")
             if i == 1:
                 ax.set_xlabel("Predicted (%)")
-    fig.tight_layout(w_pad=0.4, rect=(0, 0.04, 1, 1))
-    fig.text(0.01, 0.005, "Shaded: lower half of predicted risks (about 25 deaths per cause). "
-             "Ticks on the x axis: deciles of predicted risk. Curves start at the 10th percentile.",
+    fig.tight_layout(w_pad=0.4, h_pad=0.8, rect=(0, 0.07, 1, 1))
+    note = (f" ({low['cv']} cardiovascular and {low['cancer']} cancer deaths there, Fine-Gray, imputation 1)"
+            if low else "")
+    fig.text(0.01, 0.0, f"Shaded: lower half of predicted risks{note}.\n"
+             "Ticks: deciles of predicted risk. Curves start at the 10th percentile.",
              fontsize=6.5, color=INK2)
     save(fig, out, name)
 
@@ -332,7 +346,7 @@ def fig_importance(ps, out):
     keep = ps[ps.model.isin(MODELS)]
     fig = plt.figure(figsize=(W2, 3.7))
     gs = fig.add_gridspec(1, 5, width_ratios=[3.2, 0.9, 1.25, 3.2, 0.9], wspace=0.08,
-                          left=0.17, right=0.99, bottom=0.13, top=0.84)
+                          left=0.205, right=0.975, bottom=0.13, top=0.84)
     for col, cn in [(0, "cv"), (3, "cancer")]:
         ax, axa = fig.add_subplot(gs[0, col]), fig.add_subplot(gs[0, col + 1])
         s = keep[keep.cause == cn]
@@ -364,7 +378,7 @@ def fig_importance(ps, out):
         axa.set_title("age, own scale", fontsize=6.5, color=INK2)
     h = [Line2D([], [], marker="o", ls="", color=COL[m], mfc=COL[m] if FILLED[m] else "white", mew=1.2,
                 ms=5, label=MNAME[m]) for m in MODELS]
-    fig.legend(handles=h, loc="upper left", ncol=5, bbox_to_anchor=(0.01, 1.0))
+    fig.legend(handles=h, loc="upper left", ncol=5, bbox_to_anchor=(0.0, 1.0), columnspacing=1.0, handletextpad=0.3)
     save(fig, out, "fig4_importance")
 
 
@@ -486,7 +500,7 @@ def fig_individual(S, X, pre, out):
 
 def fig_sensitivity(sens, main, out):
     an = [("main", "Main analysis", "o", True), ("complete_case", "Complete cases", "o", False),
-          ("winsorised", "Winsorised predictors", "s", False), ("imp20", "20 imputations", "^", False)]
+          ("winsorised", "Winsorised predictors", "s", False), ("imp20", "20 imputations (regression models)", "^", False)]
     fig, axs = plt.subplots(1, 2, figsize=(W2, 4.2), sharey=True, sharex=True)
     fig.subplots_adjust(left=0.33, right=0.99, wspace=0.08, bottom=0.13, top=0.86)
     n = len(CONTRAST_ROWS)
@@ -556,7 +570,7 @@ def fig_subgroups(sg, out):
               ("race_ethnicity", "NH White"), ("race_ethnicity", "NH Black"), ("race_ethnicity", "Mexican American"),
               ("race_ethnicity", "Other Hispanic"), ("race_ethnicity", "Other/Multi")]
     fig, axs = plt.subplots(1, 2, figsize=(W2, 3.4), sharex=True, sharey=True)
-    fig.subplots_adjust(left=0.34, right=0.99, wspace=0.08, bottom=0.12, top=0.86)
+    fig.subplots_adjust(left=0.40, right=0.99, wspace=0.08, bottom=0.12, top=0.86)
     for ax, cn in zip(axs, ["cv", "cancer"]):
         for i, (g, l) in enumerate(levels):
             y = len(levels) - 1 - i
@@ -575,7 +589,9 @@ def fig_subgroups(sg, out):
         ax.grid(axis="y", visible=False)
         ax.set_title(CNAME[cn], loc="left")
         ax.set_xlabel("10-year AUC (pooled point estimate)")
-    model_legend(axs[0], MODELS, loc="lower left", ncol=5, bbox_to_anchor=(-0.4, 1.07))
+    h = [Line2D([], [], marker="o", ls="", color=COL[m], mfc=COL[m] if FILLED[m] else "white", mew=1.2,
+                ms=5, label=MNAME[m]) for m in MODELS]
+    fig.legend(handles=h, loc="upper left", ncol=5, bbox_to_anchor=(0.0, 1.0), columnspacing=1.0, handletextpad=0.3)
     save(fig, out, "figS8_subgroups")
 
 
@@ -727,12 +743,12 @@ def main():
     say("\nfigures:")
     pre = fig_flow(D, F)
     fig_contrasts(con, F, "fig2_contrasts")
-    fig_calibration(cal, cs, F, 120, "fig3_calibration")
+    fig_calibration(cal, cs, F, 120, "fig3_calibration", lower_half_deaths(D, pre, 120))
     fig_importance(ps, F)
     fig_cif(pre, SUP)
     fig_performance(perf, SUP, 120, "figS2a_performance_10y")
     fig_performance(perf, SUP, 60, "figS2b_performance_5y")
-    fig_calibration(cal, cs, SUP, 60, "figS2c_calibration_5y")
+    fig_calibration(cal, cs, SUP, 60, "figS2c_calibration_5y", lower_half_deaths(D, pre, 60))
     fig_temporal(tp, h6, SUP)
     fig_sensitivity(sens, con, SUP)
     S, X = load_shap(D)
