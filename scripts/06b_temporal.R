@@ -197,6 +197,7 @@ cp <- pool_by(con, c("h", "model", "ref", "metric", "cause"))
 cp$class <- classify(cp$lower, cp$upper, THR[cp$metric])
 write_csv(cp, file.path(out_dir, "contrasts.csv"))
 calp <- aggregate(cbind(mean_pred, observed_AJ, OE, ICI) ~ model + cause, cal, mean, na.action = na.pass)
+calp$OE <- calp$observed_AJ / calp$mean_pred      # from the pooled means, as in step 5
 write_csv(calp, file.path(out_dir, "calibration.csv"))
 
 # h6: compare with the cross-validation classes at 5 years

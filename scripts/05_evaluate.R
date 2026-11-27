@@ -368,6 +368,10 @@ write_csv(hyp, file.path(out_dir, "hypotheses.csv"))
 # calibration pooled (mean over imputations)
 cal_sum <- aggregate(cbind(ICI, E50, E90, mean_pred, observed_AJ, OE) ~ model + cause + time,
                      calib, mean, na.action = na.pass)
+# o/e from the pooled means (observed risk over mean predicted risk). averaging the
+# per-imputation ratios instead drifts towards 1 for a model that varies between
+# imputations (deephit), so it is recomputed here
+cal_sum$OE <- cal_sum$observed_AJ / cal_sum$mean_pred
 write_csv(cal_sum, file.path(out_dir, "calibration_summary.csv"))
 write_csv(aggregate(cbind(predicted, observed) ~ model + cause + time + pct, curves, mean),
           file.path(out_dir, "calibration_curves.csv"))
@@ -399,12 +403,14 @@ if (do_subgroups) {
           events = sum(d$event == CAUSES[[cn]] & d$followup_months <= t),
           cause = cn, time = t, model = mod,
           IPA = b$IPA[b$model == mod], AUC = a$AUC[a$model == mod],
-          OE = obs / mean(pp[[pcol(mod, cn, t)]]))
+          obs = obs, mean_pred = mean(pp[[pcol(mod, cn, t)]]))
       }
     }
   }
   sg <- do.call(rbind, sg)
-  sg_p <- aggregate(cbind(IPA, AUC, OE) ~ subgroup + level + n + events + cause + time + model, sg, mean)
+  sg_p <- aggregate(cbind(IPA, AUC, obs, mean_pred) ~ subgroup + level + n + events + cause + time + model, sg, mean)
+  sg_p$OE <- sg_p$obs / sg_p$mean_pred
+  sg_p$obs <- NULL; sg_p$mean_pred <- NULL
   write_csv(sg_p, file.path(out_dir, "subgroups.csv"))
 }
 

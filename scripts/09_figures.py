@@ -9,8 +9,12 @@
 #   python scripts/09_figures.py
 #
 # writes into data/v2_09_figures/:
-#   main/fig1_flow ... fig5_importance            (.pdf + .png)
-#   supplement/figS1_cif ... figS10_hr_vs_shap    (.pdf + .png)
+#   main/fig1_flow ... fig4_importance            (.pdf + .png)
+#   supplement/figS1_cif ... figS9_hr_vs_shap    (.pdf + .png)
+# old figures in those two folders are deleted first, so renumbered ones don't linger.
+# units: IPA and IPA differences in percentage points everywhere (as in the
+# importance figure); AUC on its usual 0-1 scale, AUC differences x 100 where they
+# share an axis with IPA differences, so the registered 0.01 threshold is 1 point
 #   tables/table1_characteristics.csv ... tableS*.csv, tables.md
 #   v2_09_report.txt   (includes the creatinine check for the individual figure)
 
@@ -82,6 +86,22 @@ def save(fig, folder, name):
 
 def marker(ax, x, y, m, size=5, **kw):
     ax.plot(x, y, "o", ms=size, color=COL[m], mfc=COL[m] if FILLED[m] else "white", mew=1.2, zorder=3, **kw)
+
+
+def scale_ipa(df, cols):
+    """IPA rows to percentage points"""
+    df = df.copy()
+    i = df.metric == "IPA"
+    for c in cols:
+        if c in df:
+            df.loc[i, c] = df.loc[i, c] * 100
+    return df
+
+
+def dec(met):
+    """decimals for differences: 2 for IPA points so a CI near the 1-point threshold
+    is not rounded onto it; 3 for AUC"""
+    return 2 if met == "IPA" else 3
 
 
 def fmt_ci(e, lo, hi, d=3):
@@ -216,7 +236,7 @@ def fig_performance(perf, out, time_, name, title_extra=""):
             ax.grid(axis="y", visible=False)
             if i == 0:
                 ax.set_title(CNAME[cn], loc="left")
-            ax.set_xlabel("Index of prediction accuracy (IPA)" if met == "IPA" else "Time-dependent AUC")
+            ax.set_xlabel("Index of prediction accuracy, IPA (%)" if met == "IPA" else "Time-dependent AUC")
     fig.suptitle(f"{title_extra}", x=0.01, ha="left", fontsize=8) if title_extra else None
     fig.tight_layout(h_pad=1.2)
     save(fig, out, name)
@@ -233,13 +253,13 @@ def row_label(h, m, r, met):
     return f"{h}  {MNAME[m]} vs {MNAME[r]} ({met})"
 
 
-def fig_contrasts(con, out):
+def fig_contrasts(con, out, name):
     fig, axs = plt.subplots(1, 2, figsize=(W2, 3.9), sharey=True, sharex=True)
-    fig.subplots_adjust(left=0.33, right=0.99, wspace=0.08, bottom=0.12, top=0.86)
+    fig.subplots_adjust(left=0.33, right=0.99, wspace=0.08, bottom=0.14, top=0.86)
     n = len(CONTRAST_ROWS)
     for j, cn in enumerate(["cv", "cancer"]):
         ax = axs[j]
-        ax.axvspan(-0.01, 0.01, color="#f2f2f2", zorder=0)
+        ax.axvspan(-1, 1, color="#f2f2f2", zorder=0)
         ax.axvline(0, color=INK2, lw=0.7)
         for i, (h, m, r, met) in enumerate(CONTRAST_ROWS):
             y = n - 1 - i
@@ -248,23 +268,27 @@ def fig_contrasts(con, out):
                 if not len(x):
                     continue
                 x = x.iloc[0]
-                ax.plot([x.lower, x.upper], [y + dy, y + dy], color=INK, lw=1.2)
-                ax.plot(x.est, y + dy, "o", ms=4.5, color=INK, mfc=INK if filled else "white", mew=1.1, zorder=3)
+                k = 100 if met == "AUC" else 1
+                ax.plot([k * x.lower, k * x.upper], [y + dy, y + dy], color=INK, lw=1.2)
+                ax.plot(k * x.est, y + dy, "o", ms=4.5, color=INK, mfc=INK if filled else "white", mew=1.1, zorder=3)
         ax.set_yticks(range(n))
         ax.set_yticklabels([row_label(*c) for c in CONTRAST_ROWS][::-1])
         ax.grid(axis="y", visible=False)
         ax.set_title(CNAME[cn], loc="left")
-        ax.set_xlabel("Difference, model minus reference")
+        ax.set_xlabel("Difference, model minus reference\n(IPA points; AUC × 100)")
     axs[1].legend(handles=[Line2D([], [], marker="o", ls="", color=INK, ms=4.5, label="10 years (primary)"),
                            Line2D([], [], marker="o", ls="", color=INK, mfc="white", ms=4.5, label="5 years"),
-                           plt.Rectangle((0, 0), 1, 1, fc="#f2f2f2", label="±0.01 (no practical difference)")],
+                           plt.Rectangle((0, 0), 1, 1, fc="#f2f2f2", label="±1 point (no practical difference)")],
                   loc="lower right", bbox_to_anchor=(1, 1.07), ncol=3)
-    save(fig, out, "fig3_contrasts")
+    save(fig, out, name)
 
 
 def fig_calibration(cal, cs, out, time_, name):
     """log axes: half of the cohort sits below 1% predicted risk, which a linear axis
-    squeezes into the corner. the ticks on the x axis mark the deciles of predicted risk"""
+    squeezes into the corner. the ticks on the x axis mark the deciles of predicted risk.
+    the bottom decile holds 0-3 deaths per cause, so the curve starts at the 10th
+    percentile, and the lower half of predictions (about 25 deaths) is shaded so the
+    log scale does not make that sparse region look as solid as the rest"""
     fig, axs = plt.subplots(2, 5, figsize=(W2, 3.3))
     ticks = [0.1, 0.3, 1, 3, 10, 30]
     for i, cn in enumerate(["cv", "cancer"]):
@@ -274,7 +298,10 @@ def fig_calibration(cal, cs, out, time_, name):
         for j, m in enumerate(MODELS):
             ax = axs[i, j]
             c = sub[sub.model == m].sort_values("pct")
+            med = 100 * c[c.pct == 50].predicted.iloc[0]
+            ax.axvspan(lo, med, color="#f2f2f2", zorder=0, lw=0)
             ax.plot([lo, hi], [lo, hi], color=INK2, lw=0.7, ls="--")
+            c = c[c.pct >= 10]
             ax.plot(100 * c.predicted, 100 * c.observed, color=COL[m], ls="-" if FILLED[m] else (0, (3, 1.5)))
             s = cs[(cs.model == m) & (cs.cause == cn) & (cs.time == time_)].iloc[0]
             ax.text(0.04, 0.96, f"O/E {s.OE:.2f}\nICI {100 * s.ICI:.2f}", transform=ax.transAxes, va="top", fontsize=6.5)
@@ -292,7 +319,10 @@ def fig_calibration(cal, cs, out, time_, name):
                 ax.set_ylabel(f"{CNAME[cn]}\nobserved (%)")
             if i == 1:
                 ax.set_xlabel("Predicted (%)")
-    fig.tight_layout(w_pad=0.4)
+    fig.tight_layout(w_pad=0.4, rect=(0, 0.04, 1, 1))
+    fig.text(0.01, 0.005, "Shaded: lower half of predicted risks (about 25 deaths per cause). "
+             "Ticks on the x axis: deciles of predicted risk. Curves start at the 10th percentile.",
+             fontsize=6.5, color=INK2)
     save(fig, out, name)
 
 
@@ -335,7 +365,7 @@ def fig_importance(ps, out):
     h = [Line2D([], [], marker="o", ls="", color=COL[m], mfc=COL[m] if FILLED[m] else "white", mew=1.2,
                 ms=5, label=MNAME[m]) for m in MODELS]
     fig.legend(handles=h, loc="upper left", ncol=5, bbox_to_anchor=(0.01, 1.0))
-    save(fig, out, "fig5_importance")
+    save(fig, out, "fig4_importance")
 
 
 def load_shap(D, players="single"):
@@ -359,7 +389,9 @@ def fig_beeswarm(S, X, out):
             for k, v in enumerate(order):
                 y = len(order) - 1 - k
                 val = 100 * s[v].values
-                if v in CATS:
+                if v == "race_ethnicity":           # nominal: no order to colour by
+                    c = "#9e9e9e"
+                elif v in CATS:
                     codes = pd.Categorical(xv[v], categories=LEVELS[v]).codes
                     c = cmap(0.35 + 0.6 * codes / max(1, len(LEVELS[v]) - 1))
                 else:
@@ -377,7 +409,7 @@ def fig_beeswarm(S, X, out):
     sm = plt.cm.ScalarMappable(cmap=matplotlib.colors.LinearSegmentedColormap.from_list("b", [cmap(0.25), cmap(1.0)]))
     cb = fig.colorbar(sm, cax=fig.add_axes([0.9, 0.4, 0.015, 0.2]), ticks=[0, 1])
     cb.ax.set_yticklabels(["low", "high"])
-    cb.set_label("Predictor value (rank; categories in listed order)", fontsize=6.5)
+    cb.set_label("Predictor value (rank; ordered categories in listed order;\nrace/ethnicity in gray, no order)", fontsize=6)
     save(fig, out, "figS5_shap_beeswarm")
 
 
@@ -456,11 +488,11 @@ def fig_sensitivity(sens, main, out):
     an = [("main", "Main analysis", "o", True), ("complete_case", "Complete cases", "o", False),
           ("winsorised", "Winsorised predictors", "s", False), ("imp20", "20 imputations", "^", False)]
     fig, axs = plt.subplots(1, 2, figsize=(W2, 4.2), sharey=True, sharex=True)
-    fig.subplots_adjust(left=0.33, right=0.99, wspace=0.08, bottom=0.11, top=0.86)
+    fig.subplots_adjust(left=0.33, right=0.99, wspace=0.08, bottom=0.13, top=0.86)
     n = len(CONTRAST_ROWS)
     for j, cn in enumerate(["cv", "cancer"]):
         ax = axs[j]
-        ax.axvspan(-0.01, 0.01, color="#f2f2f2", zorder=0)
+        ax.axvspan(-1, 1, color="#f2f2f2", zorder=0)
         ax.axvline(0, color=INK2, lw=0.7)
         for i, (h, m, r, met) in enumerate(CONTRAST_ROWS):
             y = n - 1 - i
@@ -471,13 +503,14 @@ def fig_sensitivity(sens, main, out):
                     continue
                 x = x.iloc[0]
                 yy = y + 0.3 - 0.2 * k
-                ax.plot([x.lower, x.upper], [yy, yy], color=INK if a == "main" else INK2, lw=1)
-                ax.plot(x.est, yy, mk, ms=4, color=INK, mfc=INK if filled else "white", mew=1, zorder=3)
+                sc = 100 if met == "AUC" else 1
+                ax.plot([sc * x.lower, sc * x.upper], [yy, yy], color=INK if a == "main" else INK2, lw=1)
+                ax.plot(sc * x.est, yy, mk, ms=4, color=INK, mfc=INK if filled else "white", mew=1, zorder=3)
         ax.set_yticks(range(n))
         ax.set_yticklabels([row_label(*c) for c in CONTRAST_ROWS][::-1])
         ax.grid(axis="y", visible=False)
         ax.set_title(CNAME[cn], loc="left")
-        ax.set_xlabel("Difference at 10 years")
+        ax.set_xlabel("Difference at 10 years\n(IPA points; AUC × 100)")
     axs[1].legend(handles=[Line2D([], [], marker=mk, ls="", color=INK, mfc=INK if f else "white", ms=4, label=l)
                            for _, l, mk, f in an], loc="lower right", bbox_to_anchor=(1, 1.07), ncol=4)
     save(fig, out, "figS4_sensitivity")
@@ -496,8 +529,11 @@ def fig_temporal(tp, h6, out):
         ax.set_title(f"{CNAME[cn]}\nscored on 2011–2014", loc="left")
         ax.set_xlabel("5-year AUC")
     ax = axs[2]
-    ax.axvspan(-0.01, 0.01, color="#f2f2f2", zorder=0)
-    ax.axhspan(-0.01, 0.01, color="#f2f2f2", zorder=0)
+    ax.axvspan(-1, 1, color="#f2f2f2", zorder=0)
+    ax.axhspan(-1, 1, color="#f2f2f2", zorder=0)
+    h6 = h6.copy()
+    a_ = h6.metric == "AUC"
+    h6.loc[a_, ["cv_est", "temporal_est"]] *= 100
     ax.axvline(0, color=INK2, lw=0.6); ax.axhline(0, color=INK2, lw=0.6)
     for cn, mk in [("cv", "o"), ("cancer", "s")]:
         x = h6[h6.cause == cn]
@@ -506,6 +542,7 @@ def fig_temporal(tp, h6, out):
     ax.plot([-lim, lim], [-lim, lim], color=INK2, lw=0.6, ls="--")
     ax.set_xlim(-lim, lim); ax.set_ylim(-lim, lim); ax.set_aspect("equal")
     ax.set_xlabel("Cross-validation, 5 years"); ax.set_ylabel("Temporal validation, 5 years")
+    ax.text(0.98, 0.02, "IPA points; AUC × 100", transform=ax.transAxes, ha="right", fontsize=6, color=INK2)
     ax.set_title("Registered contrasts (H6)\nmodel minus reference", loc="left")
     ax.legend(handles=[Line2D([], [], marker="o", ls="", color=INK, mfc="white", label="Cardiovascular"),
                        Line2D([], [], marker="s", ls="", color=INK, mfc="white", label="Cancer")], loc="upper left")
@@ -570,7 +607,7 @@ def fig_hr_vs_shap(coef, S, out):
         ax.set_title(CNAME[cn], loc="left", pad=24)
     fig.tight_layout(rect=(0, 0, 1, 0.9))
     fig.legend(*axs[0].get_legend_handles_labels(), loc="upper left", ncol=2, bbox_to_anchor=(0.01, 1.0))
-    save(fig, out, "figS10_hr_vs_shap")
+    save(fig, out, "figS9_hr_vs_shap")
 
 
 # --- tables -------------------------------------------------------------------------
@@ -620,7 +657,7 @@ def table_performance(perf, cs):
                 p = perf[(perf.model == m) & (perf.cause == cn) & (perf.time == t)].set_index("metric")
                 c = cs[(cs.model == m) & (cs.cause == cn) & (cs.time == t)].iloc[0]
                 rows.append({"Cause": CNAME[cn], "Horizon": f"{t // 12} years", "Model": MNAME[m],
-                             "IPA (95% CI)": fmt_ci(*p.loc["IPA", ["est", "lower", "upper"]]),
+                             "IPA, % (95% CI)": fmt_ci(*p.loc["IPA", ["est", "lower", "upper"]], d=1),
                              "AUC (95% CI)": fmt_ci(*p.loc["AUC", ["est", "lower", "upper"]]),
                              "Brier (95% CI)": fmt_ci(*p.loc["Brier", ["est", "lower", "upper"]], d=4),
                              "Wolbers C (point estimate)": f"{p.loc['Cindex', 'est']:.3f}" if "Cindex" in p.index else "",
@@ -638,9 +675,10 @@ def table_contrasts(con, hyp):
                     continue
                 x = x.iloc[0]
                 v = hyp[(hyp.h == h) & (hyp.cause == cn) & (hyp.time == t)].verdict
-                rows.append({"Hypothesis": h, "Contrast": f"{MNAME[m]} vs {MNAME[r]}", "Metric": met,
+                rows.append({"Hypothesis": h, "Contrast": f"{MNAME[m]} vs {MNAME[r]}",
+                             "Metric": "IPA (points)" if met == "IPA" else "AUC",
                              "Cause": CNAME[cn], "Horizon": f"{t // 12} years",
-                             "Difference (95% CI)": fmt_ci(x.est, x.lower, x.upper),
+                             "Difference (95% CI)": fmt_ci(x.est, x.lower, x.upper, d=dec(met)),
                              "Class": x["class"], "Hypothesis verdict": v.iloc[0] if len(v) else ""})
     return pd.DataFrame(rows)
 
@@ -677,16 +715,24 @@ def main():
     ps = pd.read_csv(os.path.join(D, "v2_08_importance", "permutation_summary.csv"))
     shs = pd.read_csv(os.path.join(D, "v2_08_importance", "shap_summary.csv"))
     coef = pd.read_csv(os.path.join(D, "v2_03_coefficients.csv"))
+    perf, tp = scale_ipa(perf, ["est", "lower", "upper", "se"]), scale_ipa(tp, ["est", "lower", "upper", "se"])
+    con, tc = scale_ipa(con, ["est", "lower", "upper", "se"]), scale_ipa(tc, ["est", "lower", "upper", "se"])
+    sens = scale_ipa(sens, ["est", "lower", "upper", "main_est"])
+    h6 = scale_ipa(h6, ["cv_est", "temporal_est", "temporal_lower", "temporal_upper"])
+    for d_ in (F, SUP):
+        for f_ in os.listdir(d_):
+            if f_.endswith((".pdf", ".png")):
+                os.remove(os.path.join(d_, f_))
 
     say("\nfigures:")
     pre = fig_flow(D, F)
-    fig_performance(perf, F, 120, "fig2_performance")
-    fig_contrasts(con, F)
-    fig_calibration(cal, cs, F, 120, "fig4_calibration")
+    fig_contrasts(con, F, "fig2_contrasts")
+    fig_calibration(cal, cs, F, 120, "fig3_calibration")
     fig_importance(ps, F)
     fig_cif(pre, SUP)
-    fig_performance(perf, SUP, 60, "figS2a_performance_5y")
-    fig_calibration(cal, cs, SUP, 60, "figS2b_calibration_5y")
+    fig_performance(perf, SUP, 120, "figS2a_performance_10y")
+    fig_performance(perf, SUP, 60, "figS2b_performance_5y")
+    fig_calibration(cal, cs, SUP, 60, "figS2c_calibration_5y")
     fig_temporal(tp, h6, SUP)
     fig_sensitivity(sens, con, SUP)
     S, X = load_shap(D)
@@ -706,22 +752,24 @@ def main():
         for m in MODELS:
             p = tp[(tp.model == m) & (tp.cause == cn)].set_index("metric")
             c = tcal[(tcal.model == m) & (tcal.cause == cn)].iloc[0]
-            tt.append({"Cause": CNAME[cn], "Model": MNAME[m], "IPA (95% CI)": fmt_ci(*p.loc["IPA", ["est", "lower", "upper"]]),
+            tt.append({"Cause": CNAME[cn], "Model": MNAME[m], "IPA, % (95% CI)": fmt_ci(*p.loc["IPA", ["est", "lower", "upper"]], d=1),
                        "AUC (95% CI)": fmt_ci(*p.loc["AUC", ["est", "lower", "upper"]]), "O/E": f"{c.OE:.2f}",
                        "ICI (×100)": f"{100 * c.ICI:.2f}"})
     tabs.append(("Table S1. Temporal validation at 5 years (fitted on 2005–2010, scored on 2011–2014)", pd.DataFrame(tt), "tableS1_temporal"))
-    h6t = h6.assign(Contrast=lambda x: x.h + " " + x.model.map(MNAME) + " vs " + x.ref.map(MNAME) + " (" + x.metric + ")",
+    h6t = h6.assign(Contrast=lambda x: x.h + " " + x.model.map(MNAME) + " vs " + x.ref.map(MNAME) + " (" + x.metric.replace({"IPA": "IPA, points"}) + ")",
                     Cause=lambda x: x.cause.map(CNAME),
-                    **{"Cross-validation": lambda x: x.cv_est.map(lambda v: f"{v:.3f}".replace("-0.000", "0.000")) + " " + x.cv_class,
-                       "Temporal (95% CI)": lambda x: [fmt_ci(a, b, c) for a, b, c in zip(x.temporal_est, x.temporal_lower, x.temporal_upper)],
-                       "Temporal class": lambda x: x.temporal_class, "Reversal": lambda x: x.reversal})
+                    **{"Cross-validation": lambda x: [fmt_ci(v, v, v, d=dec(mt)).split(" (")[0] + " " + cl
+                                                      for v, mt, cl in zip(x.cv_est, x.metric, x.cv_class)],
+                       "Temporal (95% CI)": lambda x: [fmt_ci(a, b, c, d=dec(mt)) for a, b, c, mt in
+                                                       zip(x.temporal_est, x.temporal_lower, x.temporal_upper, x.metric)],
+                       "Temporal class": lambda x: x.temporal_class, "Reversal": lambda x: x.reversal.map({True: "yes", False: "no"})})
     tabs.append(("Table S2. H6: registered contrasts at 5 years, cross-validation vs temporal validation",
                  h6t[["Contrast", "Cause", "Cross-validation", "Temporal (95% CI)", "Temporal class", "Reversal"]], "tableS2_h6"))
     st = sens[sens.time == 120].copy()
-    st["Contrast"] = st.h + " " + st.model.map(lambda m: MNAME.get(m, m)) + " vs " + st.ref.map(lambda m: MNAME.get(m, m)) + " (" + st.metric + ")"
+    st["Contrast"] = st.h.replace({"age": "(age)"}) + " " + st.model.map(lambda m: MNAME.get(m, m)) + " vs " + st.ref.map(lambda m: MNAME.get(m, m)) + " (" + st.metric.replace({"IPA": "IPA, points"}) + ")"
     st["Analysis"] = st.analysis.map({"complete_case": "Complete cases", "winsorised": "Winsorised", "imp20": "20 imputations", "age_only": "Age only"})
-    st["Difference (95% CI)"] = [fmt_ci(a, b, c) for a, b, c in zip(st.est, st.lower, st.upper)]
-    st["Main analysis"] = st.main_est.map(lambda x: "" if pd.isna(x) else f"{x:.3f}")
+    st["Difference (95% CI)"] = [fmt_ci(a, b, c, d=dec(mt)) for a, b, c, mt in zip(st.est, st.lower, st.upper, st.metric)]
+    st["Main analysis"] = ["" if pd.isna(x) else fmt_ci(x, x, x, d=dec(mt)).split(" (")[0] for x, mt in zip(st.main_est, st.metric)]
     st["Same class as main"] = st.same_class_as_main.map(lambda x: "" if pd.isna(x) else ("yes" if x else "no"))
     tabs.append(("Table S3. Sensitivity analyses, 10-year contrasts", st[["Analysis", "Contrast", "cause", "Difference (95% CI)", "class", "Main analysis", "Same class as main"]]
                  .rename(columns={"cause": "Cause", "class": "Class"}).assign(Cause=lambda x: x.Cause.map(CNAME)), "tableS3_sensitivity"))
@@ -738,9 +786,11 @@ def main():
     hr["HR (95% CI) per step"] = [f"{a:.2f} ({b:.2f} to {c:.2f})" for a, b, c in zip(hr.HR_step, hr.lower, hr.upper)]
     tabs.append(("Table S6. Hazard ratios, pooled over 10 imputations (full cohort)", hr[["Model", "cause", "term", "step", "HR (95% CI) per step"]]
                  .rename(columns={"cause": "Cause", "term": "Term", "step": "Step"}).assign(Cause=lambda x: x.Cause.map({**CNAME, "other": "Other death"})), "tableS6_hazard_ratios"))
-    sd = seed.assign(Cause=lambda x: x.cause.map(CNAME), Horizon=lambda x: (x.time // 12).astype(str) + " years")
+    sd = seed.assign(Cause=lambda x: x.cause.map(CNAME), Horizon=lambda x: (x.time // 12).astype(str) + " years",
+                     **{"IPA SD (points)": lambda x: (100 * x.IPA_seed_sd).round(2), "AUC SD": lambda x: x.AUC_seed_sd.round(4),
+                        "Seeds": lambda x: x.n_seeds})
     tabs.append(("Table S7. DeepHit variability between training seeds (SD over 10 seeds, imputation 1)",
-                 sd[["Cause", "Horizon", "IPA_seed_sd", "AUC_seed_sd", "n_seeds"]].round(4), "tableS7_seed_sd"))
+                 sd[["Cause", "Horizon", "IPA SD (points)", "AUC SD", "Seeds"]], "tableS7_seed_sd"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)
