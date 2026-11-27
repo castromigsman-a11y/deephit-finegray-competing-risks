@@ -27,6 +27,7 @@ python  scripts/07a_sensitivity_deephit.py # sensitivity analyses, DeepHit: comp
 Rscript scripts/07b_sensitivity.R         # sensitivity analyses, all models: complete cases, winsorised, 20 imputations, age only (~45 min)
 Rscript scripts/08a_importance.R          # feature importance, regression models: permutation importance + model export (~30 min)
 python  scripts/08b_importance.py         # feature importance, DeepHit permutation importance + KernelSHAP for DeepHit, Fine-Gray, cause-specific Cox (GPU, ~1.5 h)
+python  scripts/09_figures.py            # figures (pdf + png) and tables (csv + markdown) for the article and supplement (~1 min)
 ```
 
 Options that are not part of the default run:

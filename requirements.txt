@@ -6,3 +6,5 @@ torchtuples
 pycox
 optuna
 shap
+matplotlib
+scipy
