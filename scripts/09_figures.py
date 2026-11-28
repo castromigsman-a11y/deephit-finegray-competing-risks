@@ -684,7 +684,7 @@ def table_performance(perf, cs):
                              "AUC (95% CI)": fmt_ci(*p.loc["AUC", ["est", "lower", "upper"]]),
                              "Brier (95% CI)": fmt_ci(*p.loc["Brier", ["est", "lower", "upper"]], d=4),
                              "Wolbers C (point estimate)": f"{p.loc['Cindex', 'est']:.3f}" if "Cindex" in p.index else "",
-                             "SD between imputations, IPA / AUC": f"{p.loc['IPA', 'sd_between']:.2f} / {p.loc['AUC', 'sd_between']:.4f}",
+                             "SD between imputations, IPA (points) / AUC": f"{p.loc['IPA', 'sd_between']:.2f} / {p.loc['AUC', 'sd_between']:.4f}",
                              "O/E": f"{c.OE:.2f}", "ICI (×100)": f"{100 * c.ICI:.2f}"})
     return pd.DataFrame(rows)
 
@@ -779,7 +779,7 @@ def main():
     ps = pd.read_csv(os.path.join(D, "v2_08_importance", "permutation_summary.csv"))
     shs = pd.read_csv(os.path.join(D, "v2_08_importance", "shap_summary.csv"))
     coef = pd.read_csv(os.path.join(D, "v2_03_coefficients.csv"))
-    perf, tp = scale_ipa(perf, ["est", "lower", "upper", "se"]), scale_ipa(tp, ["est", "lower", "upper", "se"])
+    perf, tp = scale_ipa(perf, ["est", "lower", "upper", "se", "sd_between"]), scale_ipa(tp, ["est", "lower", "upper", "se", "sd_between"])
     con, tc = scale_ipa(con, ["est", "lower", "upper", "se"]), scale_ipa(tc, ["est", "lower", "upper", "se"])
     sens = scale_ipa(sens, ["est", "lower", "upper", "main_est"])
     h6 = scale_ipa(h6, ["cv_est", "temporal_est", "temporal_lower", "temporal_upper"])
