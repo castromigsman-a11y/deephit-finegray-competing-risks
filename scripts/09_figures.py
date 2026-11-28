@@ -577,28 +577,42 @@ def fig_temporal(tp, h6, out):
 
 def fig_subgroups(sg, out):
     """the registered question for subgroups is calibration, so this shows O/E;
-    AUC and IPA by subgroup are in Table S8"""
+    AUC and IPA by subgroup are in Table S8. same layout as figure 4: one band per
+    subgroup level, models on fixed lines inside it, a line from O/E = 1 to each
+    point; a rule separates sex, age group and race/ethnicity"""
     sg = sg[(sg.time == 120)]
     levels = [("sex", "Male"), ("sex", "Female"), ("age_group", "<50"), ("age_group", "50-64"), ("age_group", "65+"),
               ("race_ethnicity", "NH White"), ("race_ethnicity", "NH Black"), ("race_ethnicity", "Mexican American"),
               ("race_ethnicity", "Other Hispanic"), ("race_ethnicity", "Other/Multi")]
-    fig, axs = plt.subplots(1, 2, figsize=(W2, 3.4), sharex=True, sharey=True)
-    fig.subplots_adjust(left=0.40, right=0.98, wspace=0.08, bottom=0.17, top=0.86)
+    n = len(levels)
+    step = 0.16
+    fig, axs = plt.subplots(1, 2, figsize=(W2, 4.6), sharex=True, sharey=True)
+    fig.subplots_adjust(left=0.40, right=0.98, wspace=0.08, bottom=0.13, top=0.89)
     fig.text(0.40, 0.01, "O/E: observed / predicted risk (point estimates); above 1 = the model underpredicts.",
              fontsize=6.5, color=INK2)
     for ax, cn in zip(axs, ["cv", "cancer"]):
+        for i in range(n):
+            if i % 2 == 0:
+                ax.axhspan(n - 1 - i - 0.5, n - 1 - i + 0.5, color="#f3f3f3", lw=0, zorder=0)
+        for i in range(1, n):
+            if levels[i][0] != levels[i - 1][0]:
+                ax.axhline(n - 1 - i + 0.5, color=INK2, lw=0.7, zorder=1)
         for i, (g, l) in enumerate(levels):
-            y = len(levels) - 1 - i
+            y = n - 1 - i
             for k, m in enumerate(MODELS):
                 r = sg[(sg.subgroup == g) & (sg.level == l) & (sg.cause == cn) & (sg.model == m)]
                 if len(r):
-                    marker(ax, r.OE.iloc[0], y + (k - 2) * 0.13, m, size=4)
+                    v, yy = r.OE.iloc[0], y + (2 - k) * step
+                    ax.plot([1, v], [yy, yy], color=COL[m], lw=0.6, alpha=0.5, zorder=2)
+                    marker(ax, v, yy, m, size=3.6)
         lab = []
         for g, l in levels:
             r = sg[(sg.subgroup == g) & (sg.level == l)]
             ev = {c: int(r[r.cause == c].events.iloc[0]) for c in ("cv", "cancer")}
             lab.append(f"{l} (n = {int(r.n.iloc[0]):,}; deaths {ev['cv']} CV / {ev['cancer']} cancer)")
-        ax.set_yticks(range(len(levels)))
+        ax.set_ylim(-0.5, n - 0.5)
+        ax.set_yticks(range(n))
+        ax.tick_params(axis="y", length=0)
         if cn == "cv":
             ax.set_yticklabels(lab[::-1], fontsize=6.5)
         ax.grid(axis="y", visible=False)
