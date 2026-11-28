@@ -335,36 +335,47 @@ def fig_calibration(cal, cs, out, time_, name, low=None):
     note = (f" ({low['cv']} cardiovascular and {low['cancer']} cancer deaths there, Fine-Gray, imputation 1)"
             if low else "")
     fig.text(0.01, 0.0, f"Shaded: lower half of predicted risks{note}.\n"
-             "Ticks: deciles of predicted risk. Curves start at the 10th percentile.",
+             "Ticks: deciles of predicted risk. Curves start at the 10th percentile. ICI in percentage points (ICI × 100).",
              fontsize=6.5, color=INK2)
     save(fig, out, name)
 
 
 def fig_importance(ps, out):
     """age is 10-20 times larger than anything else, so it gets its own narrow axis
-    to the right of each panel; everything else shares one linear scale"""
+    to the right of each panel; everything else shares one linear scale.
+    each predictor is a band (alternate bands shaded) and the five models sit on
+    their own line inside it, always in the same order, so no two points overlap"""
     keep = ps[ps.model.isin(MODELS)]
-    fig = plt.figure(figsize=(W2, 3.7))
+    fig = plt.figure(figsize=(W2, 5.2))
     gs = fig.add_gridspec(1, 5, width_ratios=[3.2, 0.9, 1.25, 3.2, 0.9], wspace=0.08,
-                          left=0.205, right=0.975, bottom=0.13, top=0.84)
+                          left=0.205, right=0.975, bottom=0.09, top=0.89)
+    step = 0.16                       # vertical gap between models inside a band
     for col, cn in [(0, "cv"), (3, "cancer")]:
         ax, axa = fig.add_subplot(gs[0, col]), fig.add_subplot(gs[0, col + 1])
         s = keep[keep.cause == cn]
         order = s[s.model == "fg"].set_index("group").ipa_points.drop(["glycaemia", "age"]).sort_values(ascending=False).index.tolist()
         order = order[:11] + ["glycaemia"]
         n = len(order) + 1
+        for a_ in (ax, axa):
+            for j in range(n):
+                if j % 2 == (n - 1) % 2:          # shade age's band and every other one
+                    a_.axhspan(j - 0.5, j + 0.5, color="#f3f3f3", lw=0, zorder=0)
         for k, m in enumerate(MODELS):
-            off = (k - 2) * 0.13
+            off = (2 - k) * step              # first model at the top of each band
             r = s[(s.model == m) & (s.group == "age")]
-            marker(axa, r.ipa_points.iloc[0], n - 1 + off, m, size=4)
+            axa.plot([0, r.ipa_points.iloc[0]], [n - 1 + off] * 2, color=COL[m], lw=0.6, alpha=0.5, zorder=2)
+            marker(axa, r.ipa_points.iloc[0], n - 1 + off, m, size=3.6)
             for i, g in enumerate(order):
                 r = s[(s.model == m) & (s.group == g)]
                 if len(r) and not (m == "agesex" and g != "sex"):
-                    marker(ax, r.ipa_points.iloc[0], n - 2 - i + off, m, size=4)
+                    v, y = r.ipa_points.iloc[0], n - 2 - i + off
+                    ax.plot([0, v], [y, y], color=COL[m], lw=0.6, alpha=0.5, zorder=2)
+                    marker(ax, v, y, m, size=3.6)
         labels = [PNAME[g].split(" (")[0] for g in ["age"] + order]
         for a_ in (ax, axa):
-            a_.set_ylim(-0.6, n - 0.4)
+            a_.set_ylim(-0.5, n - 0.5)
             a_.set_yticks(range(n))
+            a_.tick_params(axis="y", length=0)
             a_.grid(axis="y", visible=False)
             a_.axvline(0, color=INK2, lw=0.7)
         ax.set_yticklabels(labels[::-1])
