@@ -689,6 +689,43 @@ def table_performance(perf, cs):
     return pd.DataFrame(rows)
 
 
+def table_rank_agreement(ps, pa, shs):
+    """RQ7: spearman correlation between the models' importance rankings.
+    primary: permutation importance (fine-gray, fine-gray + splines, cause-specific
+    cox, deephit; age + sex has only 2 predictors). secondary: kernelshap rankings
+    between models, and shap against permutation within a model"""
+    perm_models = ["fg", "fg_spline", "csc", "deephit"]
+    shap_models = ["fg", "csc", "deephit"]
+    rows = {}
+
+    def put(section, label, cn, value):
+        rows.setdefault((section, label), {})[CNAME[cn]] = value
+
+    for cn in ["cv", "cancer"]:
+        t = ps[(ps.cause == cn) & (ps.group != "glycaemia")].pivot(index="group", columns="model", values="increase")
+        assert len(t) == len(PRED) and set(t.index) == set(PRED)
+        for i, a in enumerate(perm_models):
+            for b in perm_models[i + 1:]:
+                put("Permutation importance, between models", f"{MNAME[a]} vs {MNAME[b]}", cn,
+                    f"{spearmanr(t[a], t[b])[0]:.2f}")
+        for m in perm_models:
+            r = pa[(pa.cause == cn) & (pa.model == m) & (pa.group != "glycaemia")].pivot(index="group", columns="rep", values="increase")
+            v = [spearmanr(r[x], r[y])[0] for j, x in enumerate(r.columns) for y in r.columns[j + 1:]]
+            put("Permutation importance, between repeats of one model", MNAME[m], cn, f"{np.mean(v):.2f} ({min(v):.2f})")
+        s = shs[(shs.cause == cn) & (shs.players == "single")].pivot(index="predictor", columns="model", values="mean_abs_shap")
+        assert set(s.index) == set(PRED)
+        for i, a in enumerate(shap_models):
+            for b in shap_models[i + 1:]:
+                put("Mean |SHAP|, between models", f"{MNAME[a]} vs {MNAME[b]}", cn, f"{spearmanr(s[a], s[b])[0]:.2f}")
+        for m in shap_models:
+            put("Mean |SHAP| vs permutation importance, same model", MNAME[m], cn,
+                f"{spearmanr(s[m], t.loc[s.index, m])[0]:.2f}")
+        for m in perm_models:
+            put("Predictors whose shuffling increases the Brier score (of 19)", MNAME[m], cn, f"{int((t[m] > 0).sum())}")
+    out = pd.DataFrame([{"Ranking": sec, "Comparison": lab, **v} for (sec, lab), v in rows.items()])
+    return out[["Ranking", "Comparison", CNAME["cv"], CNAME["cancer"]]]
+
+
 def table_contrasts(con, hyp, seed):
     """the seed SD (training noise, imputation 1) goes next to every deephit
     difference, as registered; the regression models do not depend on a seed"""
@@ -884,6 +921,14 @@ def main():
                      "criterion 2 (optimism in Nagelkerke R² ≤ 0.05). Margin of error: distance from the overall cumulative "
                      "incidence to its upper 95% limit (criterion 3, target ≤ 0.05). Not applicable to DeepHit",
                      st, "tableS11_sample_size"))
+    tabs.append(("Table S12. Agreement of importance rankings (RQ7, descriptive): Spearman correlation over the 19 predictors "
+                 "(glycaemia group excluded), 10-year cumulative incidence, imputation 1. Between repeats: agreement of a model "
+                 "with itself across single permutation repeats (mean of the 10 pairs of the 5 repeats, lowest in brackets), "
+                 "a guide to how much disagreement shuffle noise alone produces; the model rankings use the mean of the 5 "
+                 "repeats, which is more stable than one repeat. Predictors whose shuffling does not increase the Brier score "
+                 "have no meaningful order among themselves; their number is given in the last rows",
+                 table_rank_agreement(ps, pd.read_csv(os.path.join(D, "v2_08_importance", "permutation_all.csv")), shs),
+                 "tableS12_rank_agreement"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)

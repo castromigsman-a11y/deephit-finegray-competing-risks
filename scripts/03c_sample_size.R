@@ -239,7 +239,7 @@ if (requireNamespace("pmsampsize", quietly = TRUE)) {
 
 
 # --- report -------------------------------------------------------------------
-say("\n--- summary (scenario 'data': r-squared estimated from the data) ---")
+say("\n--- summary ('data': r-squared estimated from the data; 'conservative': 15% of its maximum) ---")
 show <- function(sets) {
   x <- res[res$set %in% sets, ]
   for (i in seq_len(nrow(x))) with(x[i, ], say(sprintf(
