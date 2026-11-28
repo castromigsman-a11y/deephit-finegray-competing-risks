@@ -19,6 +19,7 @@ Run the scripts in order from the repository folder. Each script writes into `da
 python  scripts/01_prepare.py      # cohort + predictors from the raw CDC files (needs internet)
 Rscript scripts/02_impute.R        # MICE, 20 imputations (~1 h)
 Rscript scripts/03_regression.R    # folds + regression models, out-of-fold predictions (~25 min)
+Rscript scripts/03c_sample_size.R   # sample-size criteria of Riley et al. (2020) for the regression models (~3 min)
 python  scripts/04_deephit.py      # DeepHit: nested tuning, 10 imputations, 10 seeds (GPU, several hours)
 Rscript scripts/05_evaluate.R      # IPA, Brier, AUC, C-index, calibration, contrasts, subgroups (~30 min)
 python  scripts/06a_temporal_deephit.py   # temporal validation, DeepHit: train 2005-2010, test 2011-2014 (GPU, ~1 h)

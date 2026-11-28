@@ -854,6 +854,36 @@ def main():
                                  "Wolbers C (point estimate)": f"{q.loc['Cindex', 'est']:.3f}" if "Cindex" in q.index else "not computed"})
         tabs.append(("Table S10. Age-only analysis: Fine-Gray with a spline of age only, next to age + sex and Fine-Gray (10 imputations)",
                      pd.DataFrame(rows), "tableS10_age_only"))
+    ssp = os.path.join(D, "v2_03c_sample_size.csv")
+    if os.path.exists(ssp):
+        ss = pd.read_csv(ssp)
+        # of the 5 cv training parts, show the one with the fewest deaths from that cause
+        cvp = ss[ss.set.str.startswith("cv_train")]
+        keep = cvp.loc[cvp.groupby(["model", "cause", "scenario"]).events.idxmin(), "set"]
+        ss = ss[~ss.set.str.startswith("cv_train") | ss.set.isin(keep)]
+        SETN = {"full": "Full data", "temporal_train": "Temporal training set (2005–2010)"}
+        rows = []
+        for (s, m, cn), g in ss.groupby(["set", "model", "cause"], sort=False):
+            g = g.set_index("scenario")
+            dd, cc = g.loc["data"], g.loc["conservative"]
+            rows.append({"Development set": SETN.get(s, f"Smallest CV training part ({s[-1]})"),
+                         "Model": MNAME[m], "Cause": CNAME[cn],
+                         "n": f"{int(dd.n):,}", "Deaths": f"{int(dd.events):,}", "Parameters": int(dd.P),
+                         "EPP": f"{dd.epp:.1f}",
+                         "R²cs, data / conservative": f"{dd.R2_cs:.3f} / {cc.R2_cs:.3f}",
+                         "Required n, data / conservative": f"{int(dd.n_required):,} / {int(cc.n_required):,}",
+                         "Expected shrinkage at n, data / conservative": f"{dd.S_available:.3f} / {cc.S_available:.3f}",
+                         "Margin of error, overall risk": f"{dd.moe_available:.4f} ({int(dd.timepoint)} y)",
+                         "All criteria met": "yes" if g.meets.all() else "NO"})
+        order = {"Full data": 0}
+        st = pd.DataFrame(rows)
+        st = st.iloc[sorted(range(len(st)), key=lambda i: (order.get(st["Development set"][i], 1 if "CV" in st["Development set"][i] else 2), i))]
+        tabs.append(("Table S11. Sample-size criteria of Riley et al. (2020) for the regression models, per cause (other deaths censored). "
+                     "R²cs: Cox-Snell R² from a cause-specific Cox model with the same terms, corrected for optimism (data), "
+                     "or 15% of its maximum (conservative). Required n: largest of criterion 1 (expected shrinkage ≥ 0.9) and "
+                     "criterion 2 (optimism in Nagelkerke R² ≤ 0.05). Margin of error: distance from the overall cumulative "
+                     "incidence to its upper 95% limit (criterion 3, target ≤ 0.05). Not applicable to DeepHit",
+                     st, "tableS11_sample_size"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)
