@@ -42,9 +42,13 @@ Options that are not part of the default run:
 
 ### Requirements
 
-- **R ≥ 4.3** with `survival`, `riskRegression`, `prodlim`, `rms`, `mice`, `readr`, `data.table`
-- **Python ≥ 3.10** with the packages in [`requirements.txt`](requirements.txt)
-- A GPU for step 4
+The published results were produced with the versions below.
+
+- **R 4.6.2** with `survival` 3.8.12, `riskRegression` 2026.3.11, `prodlim` 2026.3.11, `mice` 3.19.0, `readr` 2.2.0 and `data.table` 1.18.6.1 ([`env/r-versions.txt`](env/r-versions.txt)). `pmsampsize` is optional (a cross-check in step 3c).
+- **Python 3.12** with the pinned packages in [`requirements.txt`](requirements.txt); the full environment is in [`env/python-gpu-lock.txt`](env/python-gpu-lock.txt).
+- **A GPU** for steps 4, 6a, 7a and 8b. These ran on an AMD Radeon RX 9070 with AMD's ROCm 7.2.1 build of torch 2.9.1 for Windows. On other hardware, install torch 2.9.1 for your platform from pytorch.org.
+
+GPU arithmetic is not bit-for-bit reproducible across hardware or torch builds, even with fixed seeds. On other hardware, expect DeepHit results close to the published ones, not identical. The R steps use no GPU: step 5, rerun on Linux with other builds of the R packages, reproduced the published estimates and standard errors exactly (imputation 1).
 
 All random seeds are fixed (2024, and the imputation or seed number for DeepHit).
 

@@ -1,10 +1,13 @@
-numpy
-pandas
-scikit-learn
-torch
-torchtuples
-pycox
-optuna
-shap
-matplotlib
-scipy
+# versions used for the published results (full environment: env/python-gpu-lock.txt)
+# torch: the runs used AMD's ROCm 7.2.1 build (2.9.1+rocm7.2.1); install torch 2.9.1
+# for your own platform (CUDA, ROCm or CPU) from pytorch.org
+numpy==2.5.4
+pandas==2.3.3
+scikit-learn==1.9.1
+torch==2.9.1
+torchtuples==0.2.2
+pycox==0.3.0
+optuna==5.0.0
+shap==0.53.0
+matplotlib==3.11.2
+scipy==1.18.1

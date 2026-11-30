@@ -31,7 +31,7 @@
 #   Rscript scripts/05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit
 #       post-hoc: deephit with the degenerate fits refitted (see 04_deephit.py --part refit_degenerate)
 # --dh-dir takes a path (relative to the project folder or absolute); --out a folder name inside data/
-# needs: survival, riskRegression, rms, prodlim, data.table, readr
+# needs: survival, riskRegression, prodlim, data.table, readr
 #
 # writes into data/v2_05_evaluation_km/ (data/v2_05_evaluation/ with --cens cycle):
 #   performance.csv          every metric per model, cause, horizon (pooled)
@@ -51,7 +51,6 @@ suppressPackageStartupMessages({
   library(splines)
   library(prodlim)
   library(riskRegression)
-  library(rms)
   library(data.table)
   library(readr)
 })

@@ -1,0 +1,10 @@
+# R environment of every R step, as reported by packageVersion() on the analysis machine
+R version 4.6.2 (2026-10-29 ucrt), Windows
+survival 3.8.12
+riskRegression 2026.3.11
+prodlim 2026.3.11
+mice 3.19.0
+readr 2.2.0
+data.table 1.18.6.1
+splines 4.6.2
+pmsampsize 1.1.3 (optional: cross-check in 03c)
