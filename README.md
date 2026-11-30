@@ -38,7 +38,7 @@ Options that are not part of the default run:
 
 **Stopping and resuming.** Steps 3 and 4 skip work that is already finished, so they can be stopped and restarted. `03b_check_warnings.R` is a diagnostic for convergence warnings and is not part of the main pipeline.
 
-**Pipeline check.** `03_regression.R` starts with a check that its Fine-Gray code reproduces the C-index of the MSc thesis this study grew out of. That check needs the thesis files `nhanes_imputed_stacked.csv` and `cv_fold_indices.csv` (`--thesis-dir <folder>`). Without them, the script uses the recorded result in `data/v2_03_pipeline_check.csv`.
+**Pipeline check.** `03_regression.R` starts with a check that its Fine-Gray code reproduces the C-index of the MSc thesis this study grew out of (within 0.01; the recorded run agrees within 0.0002). Running the check needs the thesis files `nhanes_imputed_stacked.csv` and `cv_fold_indices.csv`, which are in the thesis repository (`--thesis-dir <folder with them>`). Without them, the script prints the result recorded before any v2.0 model was fitted, kept in `checks/v2_03_pipeline_check.csv`, and carries on.
 
 ### Requirements
 

@@ -1,6 +1,7 @@
 # data and results (rebuilt by the scripts; NHANES data come from the CDC)
 data/
 *.csv
+!checks/*.csv
 *.xpt
 *.dat
 *.pt

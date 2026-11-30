@@ -175,18 +175,24 @@ say("\n--- 1. pipeline check (thesis data) ---")
 thesis_dir <- if ("--thesis-dir" %in% args) args[which(args == "--thesis-dir") + 1] else root
 v1_path   <- file.path(thesis_dir, "nhanes_imputed_stacked.csv")
 v1_folds  <- file.path(thesis_dir, "cv_fold_indices.csv")
-recorded  <- file.path(v2_dir, "v2_03_pipeline_check.csv")
+# recorded result: this machine's own earlier run (data/), else the copy kept in
+# the repository (checks/), which is the run made before any v2 model was fitted
+recorded  <- c(file.path(v2_dir, "v2_03_pipeline_check.csv"),
+               file.path(root, "checks", "v2_03_pipeline_check.csv"))
+recorded  <- recorded[file.exists(recorded)][1]
 skip_check <- FALSE
 if (!file.exists(v1_path) || !file.exists(v1_folds)) {
-  if (file.exists(recorded) && all(read_csv(recorded, show_col_types = FALSE)$pass)) {
-    say("  thesis files not found in ", thesis_dir, "; using the recorded check (all PASS):")
+  if (!is.na(recorded) && all(read_csv(recorded, show_col_types = FALSE)$pass)) {
+    say("  thesis files not found in ", thesis_dir, "; using the recorded check in ",
+        sub(paste0("^", root, "/?"), "", recorded), " (all PASS):")
     rc <- read_csv(recorded, show_col_types = FALSE)
     for (i in seq_len(nrow(rc))) say(sprintf("  %-6s  v2 code %.4f  thesis %.3f  diff %+.4f  PASS",
                                              rc$cause[i], rc$ctd[i], rc$thesis[i], rc$diff[i]))
     skip_check <- TRUE
   } else {
     stop("the pipeline check needs the thesis files nhanes_imputed_stacked.csv and ",
-         "cv_fold_indices.csv; pass --thesis-dir <folder with them>")
+         "cv_fold_indices.csv (pass --thesis-dir <folder with them>), or the recorded ",
+         "result in checks/v2_03_pipeline_check.csv")
   }
 }
 if (!skip_check) {
