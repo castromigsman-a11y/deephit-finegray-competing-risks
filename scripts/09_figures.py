@@ -19,6 +19,7 @@
 #   v2_09_report.txt   (includes the creatinine check for the individual figure)
 
 import argparse
+import glob
 import os
 import re
 import time
@@ -812,6 +813,21 @@ def tables_exploratory(ex):
     return out
 
 
+def table_tuning_layers(files):
+    rows = []
+    for f in files:
+        t = pd.read_csv(f)
+        t = t[t.state == "COMPLETE"]
+        best = t.value.min()
+        r = {"Fold": os.path.basename(f).replace("tuning_fold", "").replace(".csv", ""),
+             "Best trial": f"{int(t.loc[t.value.idxmin(), 'params_num_layers'])} layers"}
+        for L in range(1, 7):
+            g = t[t.params_num_layers == L]
+            r[f"{L} layer{'s' if L > 1 else ''}"] = "not tried" if g.empty else f"{(g.value.min() - best) * 1e4:.2f} ({len(g)})"
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
 def table_contrasts(con, hyp, seed):
     """the seed SD (training noise, imputation 1) goes next to every deephit
     difference, as registered; the regression models do not depend on a seed"""
@@ -1015,6 +1031,13 @@ def main():
                  "have no meaningful order among themselves; their number is given in the last rows",
                  table_rank_agreement(ps, pd.read_csv(os.path.join(D, "v2_08_importance", "permutation_all.csv")), shs),
                  "tableS12_rank_agreement"))
+    tun = sorted(glob.glob(os.path.join(D, "v2_04_deephit_km", "tuning_fold*.csv")))
+    if tun:
+        tabs.append(("Table S17. DeepHit tuning by number of hidden layers: for each outer fold, the best inner-validation "
+                     "loss (mean of the 10-year IPCW Brier scores for cardiovascular and cancer death) of each layer count, "
+                     "as the gap from that fold's best trial (x 10^-4), with the number of the 60 trials in brackets. "
+                     "For scale, DeepHit's training-seed SD is about 1 IPA point at 10 years",
+                     table_tuning_layers(tun), "tableS17_tuning_layers"))
     ex = os.path.join(D, "v2_07c_exploratory")
     if os.path.exists(os.path.join(ex, "oe_ci.csv")):
         tabs.extend(tables_exploratory(ex))
