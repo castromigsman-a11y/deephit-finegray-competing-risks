@@ -26,6 +26,7 @@ python  scripts/06a_temporal_deephit.py   # temporal validation, DeepHit: train 
 Rscript scripts/06b_temporal.R            # temporal validation, all models + scoring at 5 years (~10 min)
 python  scripts/07a_sensitivity_deephit.py # sensitivity analyses, DeepHit: complete cases + winsorised predictors (GPU, ~1.5 h)
 Rscript scripts/07b_sensitivity.R         # sensitivity analyses, all models: complete cases, winsorised, 20 imputations, age only (~45 min)
+Rscript scripts/07c_exploratory.R         # post-hoc / exploratory, not registered: summed fine-gray risks, o/e and ici uncertainty, deephit seed ensemble (~40 min)
 Rscript scripts/08a_importance.R          # feature importance, regression models: permutation importance + model export (~30 min)
 python  scripts/08b_importance.py         # feature importance, DeepHit permutation importance + KernelSHAP for DeepHit, Fine-Gray, cause-specific Cox (GPU, ~1.5 h)
 python  scripts/09_figures.py            # figures (pdf + png) and tables (csv + markdown) for the article and supplement (~1 min)
