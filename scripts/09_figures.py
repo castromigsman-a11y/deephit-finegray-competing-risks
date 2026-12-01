@@ -751,6 +751,67 @@ def table_rank_agreement(ps, pa, shs):
     return out[["Ranking", "Comparison", CNAME["cv"], CNAME["cancer"]]]
 
 
+def tables_exploratory(ex):
+    """tables S13-S16 from step 7c (post-hoc / exploratory, not registered)"""
+    HZ = {60: "5 years", 120: "10 years"}
+    out = []
+    oe = pd.read_csv(os.path.join(ex, "oe_ci.csv"))
+    oe = oe[oe.model.isin(MODELS)]
+    rows = []
+    for (cn, t), g in oe.groupby(["cause", "time"], sort=False):
+        r = {"Cause": CNAME[cn], "Horizon": HZ[t]}
+        for m in MODELS:
+            x = g[g.model == m].iloc[0]
+            r[MNAME[m]] = fmt_ci(x.OE, x.lower, x.upper, 2)
+        rows.append(r)
+    t13 = pd.DataFrame(rows)
+    t13 = t13.iloc[sorted(range(len(t13)), key=lambda i: (t13.Cause[i] != CNAME["cv"], t13.Horizon[i] != "10 years"))]
+    out.append(("Table S13. Observed/expected ratio with 95% CI (post-hoc). Standard error of log(O/E) from 500 bootstrap "
+                "resamples of participants in each imputation, combined over 10 imputations with Rubin's rules", t13, "tableS13_oe_ci"))
+
+    ic = pd.read_csv(os.path.join(ex, "ici_diff.csv"))
+    rows = []
+    for _, x in ic.iterrows():
+        rows.append({"Cause": CNAME[x.cause], "Model": MNAME[x.model], "ICI (points)": f"{x.ICI:.2f}",
+                     "Bootstrap bias of the ICI": f"{x.bootstrap_bias:+.2f}",
+                     "Difference from Fine-Gray (95% CI)": "reference" if x.model == "fg"
+                     else fmt_ci(x.diff_vs_fg, x.diff_lower, x.diff_upper, 2)})
+    out.append(("Table S14. ICI at 10 years, imputation 1, in percentage points (post-hoc). Differences from Fine-Gray with "
+                "basic bootstrap 95% CIs from 200 paired resamples. No interval is given for a single ICI: its upward bias "
+                "is as large as the ICI itself for well-calibrated models", pd.DataFrame(rows), "tableS14_ici_diff"))
+
+    sr = pd.read_csv(os.path.join(ex, "summed_risk.csv"))
+    rows = [{"Model": MNAME[x.model], "Horizon": HZ[x.time],
+             "Mean sum": f"{x.mean_sum:.3f}", "99th percentile": f"{x.p99_sum:.3f}", "Maximum": f"{x.max_sum:.2f}",
+             "Sum above 1, n (%)": f"{int(x.n_over_1)} ({x.pct_over_1:.2f}%)"} for _, x in sr.iterrows()]
+    out.append(("Table S15. Sum of the predicted cumulative incidences of cardiovascular, cancer and other death from "
+                "separate Fine-Gray models, imputation 1, 36,773 participants (post-hoc; Bonneville et al. 2024)",
+                pd.DataFrame(rows), "tableS15_summed_risk"))
+
+    en = pd.read_csv(os.path.join(ex, "ensemble.csv"))
+    ec = pd.read_csv(os.path.join(ex, "ensemble_contrasts.csv"))
+    EN = {**MNAME, "deephit": "DeepHit (seed 1, registered fit)", "deephit_ensemble": "DeepHit, mean of 10 seeds",
+          "deephit_ensemble_refit": "DeepHit, mean of 10 seeds (degenerate fit refitted)"}
+    rows = []
+    for (cn, t), g in en.groupby(["cause", "time"], sort=False):
+        for _, x in g.iterrows():
+            r = {"Cause": CNAME[cn], "Horizon": HZ[t], "Model": EN[x.model],
+                 "IPA, %": f"{x.IPA:.2f}", "AUC": f"{x.AUC:.3f}", "O/E": f"{x.OE:.2f}", "ICI (points)": f"{x.ICI:.2f}"}
+            if x.model == "deephit":
+                r["IPA, %"] += f" (single seeds: mean {x.single_seed_IPA_mean:.2f}, SD {x.single_seed_IPA_sd:.2f})"
+            c = ec[(ec.cause == cn) & (ec.time == t) & (ec.model == x.model) & (ec.reference == "fg")]
+            for met, lab in [("IPA", "IPA difference from Fine-Gray, points"), ("AUC", "AUC difference from Fine-Gray")]:
+                cm = c[c.metric == met]
+                r[lab] = ("reference" if x.model == "fg" else "") if cm.empty else f"{fmt_ci(cm['diff'].iloc[0], cm.lower.iloc[0], cm.upper.iloc[0], dec(met) if met == 'AUC' else 2)}; {cm['class'].iloc[0]}"
+            rows.append(r)
+    t16 = pd.DataFrame(rows)
+    t16 = t16.iloc[sorted(range(len(t16)), key=lambda i: (t16.Cause[i] != CNAME["cv"], t16.Horizon[i] != "10 years", i))]
+    out.append(("Table S16. DeepHit ensemble, imputation 1 (exploratory): the 10 training seeds averaged per person. "
+                "Paired differences from Fine-Gray with 95% CIs and the registered classes; one imputation, so the "
+                "intervals leave out between-imputation variation", t16, "tableS16_ensemble"))
+    return out
+
+
 def table_contrasts(con, hyp, seed):
     """the seed SD (training noise, imputation 1) goes next to every deephit
     difference, as registered; the regression models do not depend on a seed"""
@@ -954,6 +1015,9 @@ def main():
                  "have no meaningful order among themselves; their number is given in the last rows",
                  table_rank_agreement(ps, pd.read_csv(os.path.join(D, "v2_08_importance", "permutation_all.csv")), shs),
                  "tableS12_rank_agreement"))
+    ex = os.path.join(D, "v2_07c_exploratory")
+    if os.path.exists(os.path.join(ex, "oe_ci.csv")):
+        tabs.extend(tables_exploratory(ex))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)
