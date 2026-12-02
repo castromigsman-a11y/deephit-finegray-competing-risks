@@ -1,0 +1,20 @@
+variable,value
+age,50
+poverty_ratio,2
+bmi,28
+systolic_bp,120
+diastolic_bp,70
+hba1c,5.5
+total_cholesterol,190
+hdl_cholesterol,50
+serum_creatinine,0.9
+serum_glucose,100
+sex,0
+alcohol_past_year,1
+hypertension,0
+chd,0
+stroke,0
+race_ethnicity,NH White
+education,College+
+smoking_status,Never
+diabetes,No

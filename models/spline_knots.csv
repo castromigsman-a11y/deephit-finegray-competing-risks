@@ -1,0 +1,7 @@
+variable,boundary_lower,interior,boundary_upper
+age,22,45,72
+systolic_bp,104,120,148
+bmi,21.3,27.89,38
+hba1c,4.9,5.5,6.5
+serum_creatinine,0.6,0.84,1.17
+serum_glucose,79,92,127

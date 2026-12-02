@@ -2,14 +2,16 @@
 data/
 *.csv
 !checks/*.csv
-!models/*.csv
-!models/*.pt
-models_QUICK/
 *.xpt
 *.dat
 *.pt
 *.npy
 *.pkl
+
+# the published models (step 10, 04 --part final) are kept
+!models/*.csv
+!models/*.pt
+models_QUICK/
 
 # Python / R
 __pycache__/
