@@ -19,7 +19,8 @@
 #   subgroups  the subgroup results of step 5 with 95% cis (rubin's rules):
 #              ipa (se from the paired contrast with the null model, as in step 5),
 #              auc, o/e (se of log(o/e) from the aalen-johansen se of the observed
-#              risk; the mean prediction is treated as fixed), and the paired
+#              risk, the mean prediction treated as fixed; centred like step 5 on
+#              the pooled observed risk / pooled mean prediction), and the paired
 #              deephit - fine-gray differences in ipa and auc. exploratory: no
 #              thresholds or verdicts.
 #
@@ -290,7 +291,8 @@ if ("subgroups" %in% parts) {
             events = ev, cause = cn, time = t, model = mm,
             metric = c("IPA", "AUC", "logOE"),
             est = c(b$IPA[b$model == mm], a$AUC[a$model == mm], log(obs / mp)),
-            se = c(bvn$se[bvn$model == mm] / bnull, a$se[a$model == mm], obs_se / obs))
+            se = c(bvn$se[bvn$model == mm] / bnull, a$se[a$model == mm], obs_se / obs),
+            obs = c(NA, NA, obs), mean_pred = c(NA, NA, mp))
         }
         # paired differences, deephit minus fine-gray
         r1 <- bc[bc$model == "deephit" & bc$reference == "fg", ]
@@ -300,7 +302,8 @@ if ("subgroups" %in% parts) {
         rows[[length(rows) + 1]] <- data.frame(imp = m, subgroup = v, level = lev, n = length(idx),
           events = ev, cause = cn, time = t, model = "deephit - fg",
           metric = c("IPA", "AUC"),
-          est = c(-r1$delta.Brier / bnull, r2$delta.AUC), se = c(r1$se / bnull, r2$se))
+          est = c(-r1$delta.Brier / bnull, r2$delta.AUC), se = c(r1$se / bnull, r2$se),
+          obs = NA, mean_pred = NA)
       }
     }
     say(sprintf("imputation %d done (%.1f min)", m, as.numeric(difftime(Sys.time(), t0, units = "mins"))))
@@ -308,8 +311,16 @@ if ("subgroups" %in% parts) {
   sgi <- do.call(rbind, rows)
   write_csv(sgi, file.path(out_dir, "subgroups_per_imputation.csv"))
   keys <- c("subgroup", "level", "n", "events", "cause", "time", "model", "metric")
-  sgp <- do.call(rbind, lapply(split(sgi, sgi[, keys], drop = TRUE), function(g)
-    cbind(g[1, keys], t(rubin(g$est, g$se)), m = nrow(g))))
+  sgp <- do.call(rbind, lapply(split(sgi, sgi[, keys], drop = TRUE), function(g) {
+    r <- rubin(g$est, g$se)
+    # o/e: centred, as in step 5, on observed risk / mean prediction pooled over
+    # imputations (not the mean of the log ratios); the rubin se is kept
+    if (g$metric[1] == "logOE") {
+      ctr <- log(mean(g$obs) / mean(g$mean_pred))
+      r[c("est", "lower", "upper")] <- ctr + c(0, -1.96, 1.96) * r[["se"]]
+    }
+    cbind(g[1, keys], t(r), m = nrow(g))
+  }))
   # o/e back from the log scale
   oe <- sgp$metric == "logOE"
   sgp[oe, c("est", "lower", "upper")] <- exp(sgp[oe, c("est", "lower", "upper")])
