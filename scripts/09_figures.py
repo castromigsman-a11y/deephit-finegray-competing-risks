@@ -795,10 +795,10 @@ def table_csc_spec(rd):
             r[lab + ", coefficient"] = f"{c.coef:.6f}"
             r[lab + ", SE"] = f"{c.se:.6f}"
         rows.append(r)
-    # reference person's risk from the monthly hazards (product-limit, as in step 10)
+    # reference person's risk from the monthly hazards (exp(-cumulative hazard), as in step 10)
     H = np.vstack([hz[f"H_ref_{cn}"].values for cn, _ in causes])
     dH = np.diff(H, axis=1)
-    S_prev = np.concatenate([[1.0], np.cumprod(1 - dH.sum(axis=0))[:-1]])
+    S_prev = np.exp(-H.sum(axis=0))[:-1]
     F = np.cumsum(S_prev * dH, axis=1)
     for t in (60, 120):
         r = {"Term": f"H_ref({t}): reference person's cumulative cause-specific hazard at {t // 12} years"}
@@ -1218,7 +1218,7 @@ def main():
                      "of death, linear terms, fitted on the full cohort of each imputation, coefficients averaged over "
                      "the 10 imputations (Rubin's rules for the SE). With H_k(m | x) = H_ref,k(m) · exp(Σ b_kj (x_j − "
                      "x_ref,j)) for months m = 1, 2, …, the risk of cause k by month t is F_k(t | x) = Σ_{m≤t} S(m−1) · "
-                     "(H_k(m | x) − H_k(m−1 | x)), with S(m) = Π_{j≤m} (1 − Σ_k ΔH_k(j | x)). The reference person's "
+                     "(H_k(m | x) − H_k(m−1 | x)), with S(m) = exp(−Σ_k H_k(m | x)), the form used in the main analysis. The reference person's "
                      "monthly cumulative hazards H_ref,k(m) for months 0–120 are in models/csc_baseline_hazards.csv; "
                      "scripts/predict_models.R applies all three regression models",
                      table_csc_spec(rd), "tableS21_model_csc"))

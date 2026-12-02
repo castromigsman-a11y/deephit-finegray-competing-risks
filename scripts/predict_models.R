@@ -80,10 +80,9 @@ predict_models <- function(newdata, times = c(60, 120), models_dir = .models_dir
   Xm <- X(rhs[["csc"]])
   H <- lapply(c("cv", "cancer", "other"), function(cn)
     outer(exp(lp_of(Xm, cc[cc$cause == cn, ])), cb[[paste0("H_ref_", cn)]]))
-  # product-limit survival from all three causes, S(m-1) for m = 1, 2, ...
-  Ht <- H[[1]] + H[[2]] + H[[3]]
-  dHt <- Ht[, -1, drop = FALSE] - Ht[, -ncol(Ht), drop = FALSE]
-  S_prev <- cbind(1, t(apply(1 - dHt, 1, cumprod)))[, seq_len(ncol(dHt)), drop = FALSE]
+  # survival from all three causes as exp(-cumulative hazard), S(m-1) for m = 1, 2, ...
+  # (riskRegression's product.limit = FALSE, the form the article's evaluation used)
+  S_prev <- exp(-(H[[1]] + H[[2]] + H[[3]])[, -ncol(H[[1]]), drop = FALSE])
   for (k in 1:2) {
     dH <- H[[k]][, -1, drop = FALSE] - H[[k]][, -ncol(H[[k]]), drop = FALSE]
     Fk <- t(apply(S_prev * dH, 1, cumsum))

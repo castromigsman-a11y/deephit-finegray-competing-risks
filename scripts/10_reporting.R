@@ -19,8 +19,8 @@
 #              the same for cause-specific cox: one cox model per cause (cv, cancer,
 #              other), pooled coefficients and the reference person's cumulative
 #              hazards on the monthly grid 0-120, combined into cifs with
-#              product-limit survival (as riskRegression::predictRisk; checked
-#              against it on imputation 1).
+#              exp(-cumulative hazard) survival (riskRegression::predictRisk with
+#              product.limit = FALSE, as in step 3; checked against it on imputation 1).
 #              all model files are also written to models/ in the repository, and
 #              scripts/predict_models.R applies them to new people.
 #   subgroups  the subgroup results of step 5 with 95% cis (rubin's rules):
@@ -256,10 +256,10 @@ if ("model" %in% parts) {
   # follow-up is in whole months, so every baseline hazard jumps only at months
   # 1, 2, ...; on that grid the cif is exact:
   #   H_k(m | x) = H_ref,k(m) * exp(lp_k(x) - lp_k(ref))
-  #   dH_k(m) = H_k(m | x) - H_k(m-1 | x),   S(m) = prod_{j<=m} (1 - sum_k dH_k(j))
+  #   dH_k(m) = H_k(m | x) - H_k(m-1 | x),   S(m) = exp(-sum_k H_k(m | x))
   #   F_k(t | x) = sum_{m=1..t} S(m-1) * dH_k(m)
-  # (product-limit survival: the same estimator as riskRegression::predictRisk for
-  # a CSC fit, which step 3 used; checked below)
+  # (exp(-cumulative hazard) survival: riskRegression::predictRisk with
+  # product.limit = FALSE, as step 3 used; checked below)
   say("\n--- cause-specific cox: full specification ---")
   t0 <- Sys.time()
   GRID <- 0:max(TIMES)
@@ -279,8 +279,7 @@ if ("model" %in% parts) {
   }
   csc_cif <- function(H, times) {      # H: list of 3 matrices (people x GRID); returns cv, cancer
     Htot <- H[[1]] + H[[2]] + H[[3]]
-    dHt <- Htot[, -1, drop = FALSE] - Htot[, -ncol(Htot), drop = FALSE]
-    S_prev <- cbind(1, t(apply(1 - dHt, 1, cumprod)))[, seq_len(ncol(dHt)), drop = FALSE]   # S(m-1), m = 1..120
+    S_prev <- exp(-Htot[, -ncol(Htot), drop = FALSE])                 # S(m-1), m = 1..120
     lapply(1:2, function(k) {
       dH <- H[[k]][, -1, drop = FALSE] - H[[k]][, -ncol(H[[k]]), drop = FALSE]
       Fk <- t(apply(S_prev * dH, 1, cumsum))
@@ -338,7 +337,7 @@ if ("model" %in% parts) {
   csc_rr <- CSC(as.formula(paste("Hist(followup_months, event) ~", RHS$fg)), data = dd)
   cchk <- list()
   for (k in 1:2) for (j in seq_along(TIMES)) {
-    rr <- as.numeric(predictRisk(csc_rr, newdata = dd[sm, ], times = TIMES[j], cause = k))
+    rr <- as.numeric(predictRisk(csc_rr, newdata = dd[sm, ], times = TIMES[j], cause = k, product.limit = FALSE))
     p_mean <- csum[[k]][, j] / length(imps)
     cchk[[length(cchk) + 1]] <- data.frame(cause = names(KS)[k], time = TIMES[j],
       formula_vs_riskRegression_max_pp = 100 * max(abs(c_first[[k]][sm, j] - rr)),
