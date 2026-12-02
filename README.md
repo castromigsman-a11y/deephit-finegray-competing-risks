@@ -29,6 +29,7 @@ Rscript scripts/07b_sensitivity.R         # sensitivity analyses, all models: co
 Rscript scripts/07c_exploratory.R         # post-hoc / exploratory, not registered: summed fine-gray risks, o/e and ici uncertainty, deephit seed ensemble (~40 min)
 Rscript scripts/08a_importance.R          # feature importance, regression models: permutation importance + model export (~30 min)
 python  scripts/08b_importance.py         # feature importance, DeepHit permutation importance + KernelSHAP for DeepHit, Fine-Gray, cause-specific Cox (GPU, ~1.5 h)
+Rscript scripts/10_reporting.R            # post-hoc reporting additions: full fine-gray models for applying them, subgroup results with cis (~15 min)
 python  scripts/09_figures.py            # figures (pdf + png) and tables (csv + markdown) for the article and supplement (~1 min)
 ```
 

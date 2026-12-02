@@ -1,6 +1,6 @@
 # step 9 - figures and tables for the article and its supplement
 #
-# reads only the result files of steps 1-8 (no model is refitted), so it runs in
+# reads only the result files of steps 1-8 and 10 (no model is refitted), so it runs in
 # a minute on any machine. every figure is written as pdf (vector, for the
 # journal) and png (300 dpi, for drafts); every table as csv, plus one markdown
 # file with all tables for pasting into the manuscript.
@@ -698,6 +698,90 @@ def table1(pre):
     return pd.DataFrame(rows).fillna("")
 
 
+def table_temporal_sets(pre):
+    """table s18: the temporal training and test sets (and the cycles left out), observed values"""
+    sets = [("Training, 2005–2010", ["2005-2006", "2007-2008", "2009-2010"]),
+            ("Test, 2011–2014", ["2011-2012", "2013-2014"]),
+            ("Not used, 2015–2018", ["2015-2016", "2017-2018"])]
+    groups = [(n, pre[pre.cycle.isin(c)]) for n, c in sets]
+    rows = [{"Characteristic": "Participants, n", **{g: f"{len(d):,}" for g, d in groups}}]
+    rows.append({"Characteristic": "Follow-up, months, median (reverse Kaplan-Meier)",
+                 **{g: f"{median_followup(d.followup_months.values, d.event.values):.0f}" for g, d in groups}})
+    rows.append({"Characteristic": "Followed for 5 years or died before, %",
+                 **{g: f"{100 * ((d.followup_months >= 60) | (d.event > 0)).mean():.1f}" for g, d in groups}})
+    for e, n in [(1, "Cardiovascular deaths"), (2, "Cancer deaths"), (3, "Other deaths")]:
+        rows.append({"Characteristic": n + " within 5 years, n (%)",
+                     **{g: f"{int(((d.event == e) & (d.followup_months <= 60)).sum()):,} "
+                           f"({100 * ((d.event == e) & (d.followup_months <= 60)).mean():.1f})" for g, d in groups}})
+        rows.append({"Characteristic": n + " over all follow-up, n",
+                     **{g: f"{int((d.event == e).sum()):,}" for g, d in groups}})
+    dec = {"poverty_ratio": 2, "serum_creatinine": 2, "serum_glucose": 0, "hba1c": 1}
+    miss = lambda v: " / ".join(f"{100 * d[v].isna().mean():.1f}" for _, d in groups)
+    for v in CONT:
+        skew = v in ("poverty_ratio", "serum_creatinine", "serum_glucose", "hba1c")
+        r = {"Characteristic": PNAME[v] + (", median (IQR)" if skew else ", mean (SD)")}
+        for g, d in groups:
+            x = d[v].dropna(); k = dec.get(v, 1)
+            r[g] = (f"{x.median():.{k}f} ({x.quantile(.25):.{k}f}–{x.quantile(.75):.{k}f})" if skew
+                    else f"{x.mean():.1f} ({x.std():.1f})")
+        r["Missing, % (training / test / not used)"] = miss(v)
+        rows.append(r)
+    for v in BIN:
+        r = {"Characteristic": PNAME[v] + ", n (%)"}
+        for g, d in groups:
+            x = d[v].dropna()
+            r[g] = f"{int(x.sum()):,} ({100 * x.mean():.1f})"
+        r["Missing, % (training / test / not used)"] = miss(v)
+        rows.append(r)
+    for v in CATS:
+        rows.append({"Characteristic": PNAME[v] + ", n (%)", "Missing, % (training / test / not used)": miss(v)})
+        for l in LEVELS[v]:
+            r = {"Characteristic": "    " + l}
+            for g, d in groups:
+                x = d[v].dropna()
+                r[g] = f"{int((x == l).sum()):,} ({100 * (x == l).mean():.1f})"
+            rows.append(r)
+    return pd.DataFrame(rows).fillna("")
+
+
+def term_name(t):
+    """readable name of a model-matrix column of step 10"""
+    m = re.match(r"ns\((\w+),.*\)(\d)$", t)
+    if m:
+        return f"{PNAME.get(m.group(1), m.group(1))}, spline basis {m.group(2)}"
+    for v in CATS:
+        if t.startswith(v) and t != v:
+            return f"{PNAME[v]}: {t[len(v):]}"
+    return PNAME.get(t, t)
+
+
+def table_model_spec(rd, model):
+    """tables s19 and s20: the full fine-gray model, per cause, relative to the reference person"""
+    co = pd.read_csv(os.path.join(rd, "model_coefficients.csv"))
+    bl = pd.read_csv(os.path.join(rd, "model_baseline.csv"))
+    co = co[co.model == model]
+    terms = list(dict.fromkeys(co.term))
+    rows = []
+    for t in terms:
+        r = {"Term": term_name(t)}
+        xr = co[co.term == t].x_ref.iloc[0]
+        r["Reference value"] = f"{xr:.6g}"
+        for cn in ["cv", "cancer"]:
+            c = co[(co.term == t) & (co.cause == cn)].iloc[0]
+            r[CNAME[cn] + ", coefficient"] = f"{c.coef:.6f}"
+            r[CNAME[cn] + ", SE"] = f"{c.se:.6f}"
+        rows.append(r)
+    for t in (60, 120):
+        r = {"Term": f"L_ref({t}): reference person's cumulative subdistribution hazard at {t // 12} years"}
+        r2 = {"Term": f"Reference person's {t // 12}-year risk, %"}
+        for cn in ["cv", "cancer"]:
+            b = bl[(bl.model == model) & (bl.cause == cn) & (bl.time == t)].iloc[0]
+            r[CNAME[cn] + ", coefficient"] = f"{b.L_ref:.6f}"
+            r2[CNAME[cn] + ", coefficient"] = f"{100 * b.risk_ref:.3f}"
+        rows += [r, r2]
+    return pd.DataFrame(rows).fillna("")
+
+
 def table_performance(perf, cs):
     rows = []
     for cn in ["cv", "cancer"]:
@@ -977,9 +1061,37 @@ def main():
     sgt["Model"] = sgt.model.map(MNAME)
     sgt["IPA (%)"] = (100 * sgt.IPA).round(1); sgt["AUC"] = sgt.AUC.round(3); sgt["O/E"] = sgt.OE.round(2)
     sgt = sgt.sort_values(["cause", "time", "subgroup", "level", "model"], ascending=[False, False, True, True, True])
-    tabs.append(("Table S8. Performance by subgroup, pooled point estimates over 10 imputations (deaths = events by the horizon)",
-                 sgt[["Cause", "Horizon", "Subgroup", "level", "n", "events", "Model", "IPA (%)", "AUC", "O/E"]]
-                 .rename(columns={"level": "Level", "events": "Deaths"}), "tableS8_subgroups"))
+    rd = os.path.join(D, "v2_10_reporting")
+    if os.path.exists(os.path.join(rd, "subgroups_ci.csv")):
+        sgc = pd.read_csv(os.path.join(rd, "subgroups_ci.csv"))
+        ci = lambda r, k, d: f"{k * r.est:.{d}f} ({k * r.lower:.{d}f} to {k * r.upper:.{d}f})"
+        rows = []
+        for _, r in sgc.groupby(["cause", "time", "subgroup", "level", "n", "events", "model"], sort=False):
+            g = r.set_index("metric")
+            rows.append({"cause": r.cause.iloc[0], "time": r.time.iloc[0], "subgroup": r.subgroup.iloc[0],
+                         "Level": r.level.iloc[0], "n": r.n.iloc[0], "Deaths": r.events.iloc[0],
+                         "model": r.model.iloc[0],
+                         "IPA (%)": ci(g.loc["IPA"], 100, 1),
+                         "AUC": ci(g.loc["AUC"], 1, 3),
+                         "O/E": ci(g.loc["OE"], 1, 2) if "OE" in g.index else ""})
+        sgt = pd.DataFrame(rows)
+        sgt["Cause"] = sgt.cause.map(CNAME); sgt["Horizon"] = (sgt.time // 12).astype(str) + " years"
+        sgt["Subgroup"] = sgt.subgroup.map({"sex": "Sex", "age_group": "Age group", "race_ethnicity": "Race/ethnicity"})
+        sgt["Model"] = sgt.model.map({**MNAME, "deephit - fg": "DeepHit − Fine-Gray"})
+        sgt["mo"] = sgt.model.map({m: i for i, m in enumerate(["agesex", "fg", "fg_spline", "csc", "deephit", "deephit - fg"])})
+        sgt["lo"] = sgt.Level.map({"<50": "0", "50-64": "1", "65+": "2"}).fillna(sgt.Level)
+        sgt = sgt.sort_values(["cause", "time", "subgroup", "lo", "mo"], ascending=[False, False, True, True, True])
+        tabs.append(("Table S8. Performance by subgroup with 95% CIs, pooled over 10 imputations with Rubin's rules "
+                     "(post hoc; deaths = events by the horizon). IPA CIs from the paired contrast with the null model; "
+                     "O/E CIs from the standard error of the Aalen-Johansen observed risk, with the mean prediction treated "
+                     "as fixed. DeepHit − Fine-Gray rows are paired differences (IPA in percentage points); exploratory, "
+                     "no thresholds applied",
+                     sgt[["Cause", "Horizon", "Subgroup", "Level", "n", "Deaths", "Model", "IPA (%)", "AUC", "O/E"]],
+                     "tableS8_subgroups"))
+    else:
+        tabs.append(("Table S8. Performance by subgroup, pooled point estimates over 10 imputations (deaths = events by the horizon)",
+                     sgt[["Cause", "Horizon", "Subgroup", "level", "n", "events", "Model", "IPA (%)", "AUC", "O/E"]]
+                     .rename(columns={"level": "Level", "events": "Deaths"}), "tableS8_subgroups"))
     ph = pd.read_csv(os.path.join(D, "v2_03_ph_checks.csv"))
     ph["Model"] = ph.model.map({"fine_gray": "Fine-Gray", "cause_specific_cox": "Cause-specific Cox"})
     ph["Cause"] = ph.cause.map({**CNAME, "other": "Other death"})
@@ -1048,11 +1160,30 @@ def main():
         tabs.append(("Table S17. DeepHit tuning by number of hidden layers: for each outer fold, the best inner-validation "
                      "loss (mean of the 10-year IPCW Brier scores for cardiovascular and cancer death) of each layer count, "
                      "as the gap from that fold's best trial (x 10^-4), with the number of the 60 trials in brackets. "
-                     "For scale, DeepHit's training-seed SD is about 1 IPA point at 10 years",
+                     "For scale, DeepHit's training-seed SD at 10 years is 0.13–0.17 IPA points for fits that trained normally (Table S7)",
                      table_tuning_layers(tun), "tableS17_tuning_layers"))
     ex = os.path.join(D, "v2_07c_exploratory")
     if os.path.exists(os.path.join(ex, "oe_ci.csv")):
         tabs.extend(tables_exploratory(ex))
+    pre_raw = pd.read_csv(os.path.join(D, "nhanes_v2_preimpute.csv"))
+    tabs.append(("Table S18. Temporal validation sets: characteristics at baseline (observed values, before imputation). "
+                 "Deaths within 5 years are the events scored in the temporal validation", table_temporal_sets(pre_raw),
+                 "tableS18_temporal_sets"))
+    if os.path.exists(os.path.join(rd, "model_coefficients.csv")):
+        knots = pd.read_csv(os.path.join(rd, "model_knots.csv"))
+        kt = "; ".join(f"{PNAME[r.variable]} {r.boundary_lower:.4g}, {r.interior:.4g}, {r.boundary_upper:.4g}"
+                       for r in knots.itertuples())
+        formula = ("Risk at t months: F(t | x) = 1 − exp(−L_ref(t) × exp(Σ b_j (x_j − x_ref,j))). Coefficients per unit of "
+                   "the predictor; binary predictors coded 1 = yes (sex: 1 = male); categorical predictors as indicators "
+                   "against the reference category; for a spline term the reference value is that basis column's value at the "
+                   "reference person's value. Fitted on the full cohort of each imputation; coefficients are the "
+                   "mean over the 10 imputations (Rubin's rules for the SE) and L_ref(t) the mean over imputations")
+        tabs.append(("Table S19. Full Fine-Gray model with linear terms (post hoc, TRIPOD+AI item 22). " + formula,
+                     table_model_spec(rd, "fg"), "tableS19_model_fg"))
+        tabs.append(("Table S20. Full Fine-Gray model with restricted cubic splines (post hoc). " + formula +
+                     ". Spline terms are the columns of R's splines::ns(x, knots = interior, Boundary.knots = c(lower, upper)), "
+                     "knots fixed from imputation 1 (10th, 50th, 90th percentiles): " + kt,
+                     table_model_spec(rd, "fg_spline"), "tableS20_model_fg_spline"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)
