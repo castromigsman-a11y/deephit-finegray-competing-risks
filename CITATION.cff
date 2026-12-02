@@ -7,7 +7,7 @@ authors:
     given-names: "Miguel Ângelo"
     email: castromiguelangelo21@gmail.com
     orcid: "https://orcid.org/0009-0000-4062-7375"
-version: 2.1.0
+version: 2.1.1
 doi: 10.5281/zenodo.24753399
 identifiers:
   - type: doi
