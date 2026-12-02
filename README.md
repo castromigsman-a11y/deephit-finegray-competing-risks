@@ -31,7 +31,8 @@ Rscript scripts/07b_sensitivity.R         # sensitivity analyses, all models: co
 Rscript scripts/07c_exploratory.R         # post-hoc / exploratory, not registered: summed fine-gray risks, o/e and ici uncertainty, deephit seed ensemble (~40 min)
 Rscript scripts/08a_importance.R          # feature importance, regression models: permutation importance + model export (~30 min)
 python  scripts/08b_importance.py         # feature importance, DeepHit permutation importance + KernelSHAP for DeepHit, Fine-Gray, cause-specific Cox (GPU, ~1.5 h)
-Rscript scripts/10_reporting.R            # post-hoc reporting additions: full fine-gray models for applying them, subgroup results with cis (~15 min)
+Rscript scripts/10_reporting.R            # post-hoc reporting additions: full fine-gray and cause-specific cox models (to models/), subgroup results with cis (~20 min)
+python  scripts/04_deephit.py --part final # post-hoc: one DeepHit network tuned and fitted on all of imputation 1, to share (to models/; GPU, ~45 min)
 python  scripts/09_figures.py            # figures (pdf + png) and tables (csv + markdown) for the article and supplement (~1 min)
 ```
 
@@ -70,3 +71,22 @@ All four are corrected here.
 ## License
 
 MIT
+
+## Applying the models
+
+`models/` holds the fitted models, for anyone who wants to compute risks for new people. They were developed to compare methods in NHANES and have not been validated elsewhere, so they are not for clinical use.
+
+- Fine-Gray (linear and with splines) and cause-specific Cox, from step 10: coefficients pooled over the 10 imputations, the reference person, spline knots and baseline hazards. In R:
+
+  ```r
+  source("scripts/predict_models.R")
+  risk <- predict_models(newdata)   # 5- and 10-year risk of cardiovascular and cancer death
+  ```
+
+- DeepHit (`deephit_final.pt` with its settings in `deephit_final.json`), from `04_deephit.py --part final`:
+
+  ```
+  python scripts/predict_deephit.py --input people.csv --output risks.csv
+  ```
+
+The input needs the 19 predictors, coded as described at the top of `scripts/predict_models.R`, with no missing values. The full Fine-Gray and cause-specific Cox models are also printed as Tables S19–S21 of the article.

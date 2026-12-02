@@ -16,6 +16,13 @@
 #              imputation 1 so every imputation has the same basis.
 #              check: the pooled formula against the mean of the 10 per-imputation
 #              models' predictions, on imputation 1.
+#              the same for cause-specific cox: one cox model per cause (cv, cancer,
+#              other), pooled coefficients and the reference person's cumulative
+#              hazards on the monthly grid 0-120, combined into cifs with
+#              product-limit survival (as riskRegression::predictRisk; checked
+#              against it on imputation 1).
+#              all model files are also written to models/ in the repository, and
+#              scripts/predict_models.R applies them to new people.
 #   subgroups  the subgroup results of step 5 with 95% cis (rubin's rules):
 #              ipa (se from the paired contrast with the null model, as in step 5),
 #              auc, o/e (se of log(o/e) from the aalen-johansen se of the observed
@@ -32,7 +39,7 @@
 #   Rscript scripts/10_reporting.R --only model
 #   Rscript scripts/10_reporting.R --only subgroups --imps 1:2      (quick look)
 #   Rscript scripts/10_reporting.R --dh-dir data/v2_04_deephit_km_refit --out v2_10_reporting_refit
-# runtime: model ~12 min, subgroups ~3 min
+# runtime: model ~15 min, subgroups ~3 min
 #
 # reads   data/nhanes_v2_imputed_stacked.csv, data/v2_03_oof/, data/v2_04_deephit_km/
 # writes  data/v2_10_reporting/:
@@ -41,6 +48,10 @@
 #           model_reference.csv      the reference person
 #           model_knots.csv          spline knots
 #           model_check.csv          pooled formula vs mean of per-imputation predictions
+#           csc_coefficients.csv, csc_baseline_hazards.csv, csc_check.csv
+#         models/ (tracked): fine_gray_coefficients.csv, fine_gray_baseline.csv,
+#           csc_coefficients.csv, csc_baseline_hazards.csv, reference_person.csv,
+#           spline_knots.csv, formulas.txt
 #           subgroups_ci.csv         subgroup estimates with 95% cis
 #           subgroups_per_imputation.csv
 #           v2_10_report.txt
@@ -239,6 +250,126 @@ if ("model" %in% parts) {
                   cn, t, lp, 100 * (1 - exp(-Lr * exp(lp))), 100 * (1 - exp(-Lr))))
     }
   }
+  save_report()
+
+  # --- cause-specific cox: three cox models (cv, cancer, other) combined into cifs
+  # follow-up is in whole months, so every baseline hazard jumps only at months
+  # 1, 2, ...; on that grid the cif is exact:
+  #   H_k(m | x) = H_ref,k(m) * exp(lp_k(x) - lp_k(ref))
+  #   dH_k(m) = H_k(m | x) - H_k(m-1 | x),   S(m) = prod_{j<=m} (1 - sum_k dH_k(j))
+  #   F_k(t | x) = sum_{m=1..t} S(m-1) * dH_k(m)
+  # (product-limit survival: the same estimator as riskRegression::predictRisk for
+  # a CSC fit, which step 3 used; checked below)
+  say("\n--- cause-specific cox: full specification ---")
+  t0 <- Sys.time()
+  GRID <- 0:max(TIMES)
+  KS <- c(cv = 1, cancer = 2, other = 3)
+  fit_cox <- function(d, ev) {
+    d$ev_k <- as.integer(d$event == ev)
+    for (it in c(20, 40)) {
+      f <- tryCatch(coxph(as.formula(paste("Surv(followup_months, ev_k) ~", RHS$fg)), data = d,
+                          iter.max = it, model = TRUE), error = function(e) NULL)
+      if (!is.null(f) && f$iter < it && all(is.finite(coef(f)))) return(f)
+    }
+    NULL
+  }
+  H0_grid <- function(fit) {           # cumulative baseline hazard at months 0..120, covariates 0
+    bh <- basehaz(fit, centered = FALSE)
+    stepfun(bh$time, c(0, bh$hazard))(GRID)
+  }
+  csc_cif <- function(H, times) {      # H: list of 3 matrices (people x GRID); returns cv, cancer
+    Htot <- H[[1]] + H[[2]] + H[[3]]
+    dHt <- Htot[, -1, drop = FALSE] - Htot[, -ncol(Htot), drop = FALSE]
+    S_prev <- cbind(1, t(apply(1 - dHt, 1, cumprod)))[, seq_len(ncol(dHt)), drop = FALSE]   # S(m-1), m = 1..120
+    lapply(1:2, function(k) {
+      dH <- H[[k]][, -1, drop = FALSE] - H[[k]][, -ncol(H[[k]]), drop = FALSE]
+      Fk <- t(apply(S_prev * dH, 1, cumsum))
+      Fk[, times, drop = FALSE]
+    })
+  }
+  ccoefs <- list(); cbase <- list(); csum <- NULL; c_first <- NULL
+  for (m in imps) {
+    d <- stacked[stacked$.imp == m, ]
+    H1 <- list()
+    for (cn in names(KS)) {
+      f <- fit_cox(d, KS[[cn]])
+      if (is.null(f)) stop("cause-specific cox did not converge: imputation ", m, ", ", cn)
+      b <- coef(f); x_ref <- design(f, ref)[1, ]
+      Href <- H0_grid(f) * exp(sum(b * x_ref))
+      ccoefs[[length(ccoefs) + 1]] <- data.frame(imp = m, model = "csc", cause = cn, term = names(b),
+                                                 coef = b, var = diag(vcov(f)), x_ref = x_ref)
+      cbase[[length(cbase) + 1]] <- data.frame(imp = m, cause = cn, month = GRID, H_ref = Href)
+      lp <- drop(sweep(design(f, d_first), 2, x_ref) %*% b)
+      H1[[cn]] <- outer(exp(lp), Href)
+    }
+    p_m <- csc_cif(H1, TIMES)
+    csum <- if (is.null(csum)) p_m else Map(`+`, csum, p_m)
+    if (m == min(imps)) c_first <- p_m
+    rm(H1); gc(verbose = FALSE)
+    say(sprintf("imputation %d done (%.1f min)", m, as.numeric(difftime(Sys.time(), t0, units = "mins"))))
+  }
+  ccoefs <- do.call(rbind, ccoefs); cbase <- do.call(rbind, cbase)
+  cpc <- do.call(rbind, lapply(split(ccoefs, list(ccoefs$cause, ccoefs$term), drop = TRUE), function(g) {
+    M <- nrow(g); qbar <- mean(g$coef)
+    se <- sqrt(mean(g$var) + (1 + 1 / M) * ifelse(M > 1, var(g$coef), 0))
+    data.frame(model = "csc", cause = g$cause[1], term = g$term[1], m = M, coef = qbar, se = se,
+               x_ref = g$x_ref[1])
+  }))
+  ord <- unique(ccoefs[, c("cause", "term")]); ord$o <- seq_len(nrow(ord))
+  cpc <- merge(cpc, ord, by = c("cause", "term")); cpc <- cpc[order(cpc$o), c("model", "cause", "term", "m", "coef", "se", "x_ref")]
+  cpb <- aggregate(H_ref ~ cause + month, cbase, mean)
+  cpb <- reshape(cpb, idvar = "month", timevar = "cause", direction = "wide")
+  names(cpb) <- sub("^H_ref\\.", "H_ref_", names(cpb))
+  cpb <- cpb[order(cpb$month), c("month", "H_ref_cv", "H_ref_cancer", "H_ref_other")]
+
+  # pooled specification applied to imputation 1 people
+  Hp <- list()
+  for (cn in names(KS)) {
+    g <- cpc[cpc$cause == cn, ]
+    f1 <- fit_cox(d_first, KS[[cn]])
+    lp <- drop(sweep(design(f1, d_first)[, g$term, drop = FALSE], 2, g$x_ref) %*% g$coef)
+    Hp[[cn]] <- outer(exp(lp), cpb[[paste0("H_ref_", cn)]])
+  }
+  p_pool <- csc_cif(Hp, TIMES); rm(Hp)
+  # check 1: the formula against riskRegression's own predictions, imputation 1, 2,000 people
+  set.seed(2024)
+  sm <- sample(nrow(d_first), 2000)
+  dd <- d_first[, c("followup_months", "event", preds)]
+  csc_rr <- CSC(as.formula(paste("Hist(followup_months, event) ~", RHS$fg)), data = dd)
+  cchk <- list()
+  for (k in 1:2) for (j in seq_along(TIMES)) {
+    rr <- as.numeric(predictRisk(csc_rr, newdata = dd[sm, ], times = TIMES[j], cause = k))
+    p_mean <- csum[[k]][, j] / length(imps)
+    cchk[[length(cchk) + 1]] <- data.frame(cause = names(KS)[k], time = TIMES[j],
+      formula_vs_riskRegression_max_pp = 100 * max(abs(c_first[[k]][sm, j] - rr)),
+      pooled_vs_mean_of_imps_mean_pp = 100 * mean(abs(p_pool[[k]][, j] - p_mean)),
+      pooled_vs_mean_of_imps_max_pp = 100 * max(abs(p_pool[[k]][, j] - p_mean)),
+      mean_risk_pooled = 100 * mean(p_pool[[k]][, j]))
+  }
+  cchk <- do.call(rbind, cchk)
+  write_csv(cpc, file.path(out_dir, "csc_coefficients.csv"))
+  write_csv(cpb, file.path(out_dir, "csc_baseline_hazards.csv"))
+  write_csv(cchk, file.path(out_dir, "csc_check.csv"))
+  say("check (percentage points): imputation-1 formula vs riskRegression::predictRisk, and pooled vs mean of imputations")
+  say(paste(capture.output(print(cchk, row.names = FALSE, digits = 3)), collapse = "\n"))
+  # reference person's risk
+  Hr <- lapply(names(KS), function(cn) matrix(cpb[[paste0("H_ref_", cn)]], nrow = 1))
+  rr_ref <- csc_cif(Hr, TIMES)
+  say(sprintf("reference person's risk: cv %.3f%% / %.3f%%, cancer %.3f%% / %.3f%% (5 / 10 years)",
+              100 * rr_ref[[1]][1], 100 * rr_ref[[1]][2], 100 * rr_ref[[2]][1], 100 * rr_ref[[2]][2]))
+
+  # --- the published models, for applying them (models/ in the repository) -----
+  mdir <- file.path(root, "models")
+  dir.create(mdir, showWarnings = FALSE)
+  write_csv(pc, file.path(mdir, "fine_gray_coefficients.csv"))
+  write_csv(pb[, c("model", "cause", "time", "L_ref", "risk_ref")], file.path(mdir, "fine_gray_baseline.csv"))
+  write_csv(cpc, file.path(mdir, "csc_coefficients.csv"))
+  write_csv(cpb, file.path(mdir, "csc_baseline_hazards.csv"))
+  write_csv(refl, file.path(mdir, "reference_person.csv"))
+  write_csv(kn, file.path(mdir, "spline_knots.csv"))
+  writeLines(c(paste("fg:", RHS$fg), paste("fg_spline:", RHS$fg_spline), paste("csc:", RHS$fg)),
+             file.path(mdir, "formulas.txt"))
+  say("wrote the model files to models/ (apply them with scripts/predict_models.R)")
   save_report()
 }
 

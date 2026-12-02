@@ -32,6 +32,11 @@
 #       median sd over all fits, for either cause), refits only those with seed
 #       + 100 (up to 3 tries) and writes a full copy of the predictions with those
 #       folds replaced to <out>_refit/. the original files are not touched.
+#   python scripts/04_deephit.py --part final
+#       post-hoc (not registered), for sharing the model: tunes (60 trials) and
+#       fits one network on all of imputation 1, and writes models/deephit_final.pt
+#       (weights) and models/deephit_final.json (settings, scaling, time grid).
+#       apply it with scripts/predict_deephit.py. about 45 min on a gpu.
 # finished folds / imputations / seeds are skipped on a rerun, so it can be
 # stopped and started again.
 #
@@ -262,7 +267,7 @@ def ipcw_brier(pred, time_, event, cycle, cause, t):
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", choices=["all", "tune", "primary", "seeds", "refit_degenerate"],
+    ap.add_argument("--part", choices=["all", "tune", "primary", "seeds", "refit_degenerate", "final"],
                     default="all")
     ap.add_argument("--root", default=root)
     ap.add_argument("--quick", action="store_true", help="smoke test only")
@@ -492,6 +497,132 @@ def main():
             f.to_csv(os.path.join(dst, rel), index=False)
         pd.DataFrame(log).to_csv(os.path.join(dst, "refit_log.csv"), index=False)
         say(f"wrote all prediction files to {dst} (degenerate folds replaced where a refit worked)")
+
+    # --- post-hoc: one final model on the full cohort, to share (tripod+ai item 22) --
+    if args.part == "final":
+        # the cross-validated fits are what the article evaluates; this network is
+        # what someone else can apply. it is built the same way as one outer fold:
+        # optuna on an 80/20 split of the whole of imputation 1 (same search space
+        # and score), then a refit on all of imputation 1 with 10% for early
+        # stopping. a fit that stops learning (prediction sd below 10% of the
+        # median of the cross-validation fits) is redone with seed + 100.
+        fdir = os.path.join(out, "final")
+        os.makedirs(fdir, exist_ok=True)
+        mdir = os.path.join(args.root, "models" + ("_QUICK" if args.quick else ""))
+        os.makedirs(mdir, exist_ok=True)
+        d1 = get_imp(1)
+        bp_path = os.path.join(fdir, "best_params_final.json")
+        if os.path.exists(bp_path):
+            say("\n--- final model: tuning already done, skipped ---")
+        else:
+            say(f"\n--- final model: tuning, {N_TRIALS} trials on all of imputation 1 ---")
+            t0 = time.time()
+            in_tr_i, in_va_i = train_test_split(np.arange(len(d1)), test_size=INNER_VAL,
+                                                stratify=d1.event.values, random_state=SEED)
+            in_tr, in_va = d1.iloc[in_tr_i], d1.iloc[in_va_i]
+            lt = make_labtrans(in_tr)
+            sc = Scaler().fit(one_hot(in_tr))
+            Xit, yit = sc.transform(one_hot(in_tr)), labels(lt, in_tr)
+            Xiv, yiv = sc.transform(one_hot(in_va)), labels(lt, in_va)
+            t_va, e_va = in_va.followup_months.values, in_va.event.values
+            c_va = in_va.cycle.values if args.cens == "cycle" else np.zeros(len(in_va))
+
+            def objective(trial):
+                p = {
+                    "num_layers": trial.suggest_int("num_layers", 1, 6),
+                    "num_nodes": trial.suggest_categorical("num_nodes", [16, 32, 64, 128, 256]),
+                    "dropout": trial.suggest_float("dropout", 0.0, 0.7),
+                    "lr": trial.suggest_float("lr", 1e-4, 5e-2, log=True),
+                    "batch_size": trial.suggest_categorical("batch_size", [128, 256, 512, 1024]),
+                    "alpha": trial.suggest_float("alpha", 0.0, 1.0),
+                    "sigma": trial.suggest_float("sigma", 0.05, 2.0, log=True),
+                }
+                model, ep, vl = train_deephit(Xit, yit, Xiv, yiv, p, lt.cuts,
+                                              SEED + trial.number, MAX_EPOCHS, PATIENCE)
+                trial.set_user_attr("epochs", ep)
+                if model is None:
+                    return float("inf")
+                c = cif_at(model, Xiv, lt.cuts, times=(120,))
+                score = np.mean([ipcw_brier(c[f"deephit_{cn}_120"], t_va, e_va, c_va, ci, 120)
+                                 for cn, ci in CAUSES.items()])
+                return score if np.isfinite(score) else float("inf")
+
+            study = optuna.create_study(direction="minimize", sampler=optuna.samplers.TPESampler(seed=SEED))
+            study.optimize(objective, n_trials=N_TRIALS)
+            study.trials_dataframe().to_csv(os.path.join(fdir, "tuning_final.csv"), index=False)
+            if not np.isfinite(study.best_value):
+                sys.exit("final model: every trial failed, stopping")
+            with open(bp_path, "w") as f:
+                json.dump({**study.best_params, "score": study.best_value,
+                           "epochs": study.best_trial.user_attrs.get("epochs")}, f, indent=2)
+            say(f"best 10-y ipcw brier (mean of 2 causes) {study.best_value:.5f} | "
+                f"{(time.time() - t0) / 60:.1f} min")
+            say("   " + json.dumps(study.best_params))
+        with open(bp_path) as f:
+            bp = json.load(f)
+        p = {key: bp[key] for key in ["num_layers", "num_nodes", "dropout", "lr", "batch_size", "alpha", "sigma"]}
+
+        # reference spread: median prediction sd of the cross-validation fits
+        sds = []
+        for m in range(1, N_IMPS + 1):
+            path = os.path.join(out, f"oof_imp{m:02d}.csv")
+            if os.path.exists(path):
+                o = pd.read_csv(path)
+                sds += [(g.deephit_cv_120.std(), g.deephit_cancer_120.std()) for _, g in o.groupby("fold")]
+        ref_cv, ref_ca = (np.median([a for a, _ in sds]), np.median([b for _, b in sds])) if sds else (0.0, 0.0)
+
+        say("\n--- final model: refit on all of imputation 1 ---")
+        lt = make_labtrans(d1)
+        sc = Scaler().fit(one_hot(d1))
+        tr_i, va_i = train_test_split(np.arange(len(d1)), test_size=REFIT_VAL,
+                                      stratify=d1.event.values, random_state=SEED)
+        tr, va = d1.iloc[tr_i], d1.iloc[va_i]
+        Xt, yt = sc.transform(one_hot(tr)), labels(lt, tr)
+        Xv, yv = sc.transform(one_hot(va)), labels(lt, va)
+        Xall = sc.transform(one_hot(d1))
+        model = None
+        for attempt in range(3):
+            s = 1 + 100 * attempt
+            mdl, ep, vl = train_deephit(Xt, yt, Xv, yv, p, lt.cuts, s, MAX_EPOCHS, PATIENCE)
+            if mdl is None:
+                say(f"  seed {s}: non-finite loss")
+                continue
+            c = cif_at(mdl, Xall, lt.cuts)
+            sd_cv, sd_ca = np.std(c["deephit_cv_120"], ddof=1), np.std(c["deephit_cancer_120"], ddof=1)
+            ok = sd_cv >= 0.1 * ref_cv and sd_ca >= 0.1 * ref_ca
+            say(f"  seed {s}: {ep} epochs, val loss {vl:.4f}, prediction sd cv {sd_cv:.4f} / cancer {sd_ca:.4f} "
+                f"(cross-validation median {ref_cv:.4f} / {ref_ca:.4f}) -> {'ok' if ok else 'stopped learning'}")
+            if ok:
+                model, seed_used, epochs, val_loss = mdl, s, ep, vl
+                break
+        if model is None:
+            sys.exit("final model: no fit learned, stopping")
+
+        torch.save({k: v.detach().cpu() for k, v in model.net.state_dict().items()},
+                   os.path.join(mdir, "deephit_final.pt"))
+        cols = list(one_hot(d1.head(1)).columns)
+        spec = {
+            "description": "DeepHit final model (post hoc, for sharing): tuned and fitted on all of "
+                           "imputation 1 of the NHANES 2005-2018 cohort (n = %d). Outputs the cumulative "
+                           "incidence of cardiovascular (cause 1), cancer (cause 2) and other death (cause 3). "
+                           "Not validated outside NHANES; not for clinical use. Apply with "
+                           "scripts/predict_deephit.py." % len(d1),
+            "hyperparameters": p, "seed": seed_used, "epochs": epochs, "best_val_loss": val_loss,
+            "tuning_score": bp["score"],
+            "features": cols, "continuous": CONT, "binary": BIN, "categorical_levels": CATS,
+            "scaler_mean": {k: float(v) for k, v in sc.mu.items()},
+            "scaler_sd": {k: float(v) for k, v in sc.sd.items()},
+            "time_grid_months": [float(x) for x in lt.cuts],
+            "n_train": int(len(tr)), "n_early_stopping": int(len(va)),
+            "versions": {"torch": torch.__version__, "pycox": __import__("pycox").__version__,
+                         "torchtuples": getattr(tt, "__version__", "unknown"), "numpy": np.__version__},
+        }
+        with open(os.path.join(mdir, "deephit_final.json"), "w") as f:
+            json.dump(spec, f, indent=2)
+        mean = {k: float(np.mean(v)) for k, v in c.items()}
+        say("mean predicted risk on imputation 1 (%): " +
+            ", ".join(f"{k.replace('deephit_', '')} {100 * v:.2f}" for k, v in mean.items()))
+        say(f"wrote {os.path.relpath(mdir, args.root)}/deephit_final.pt and deephit_final.json")
 
     fl = pd.DataFrame(fit_log)
     if len(fl):

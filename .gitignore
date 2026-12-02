@@ -2,6 +2,9 @@
 data/
 *.csv
 !checks/*.csv
+!models/*.csv
+!models/*.pt
+models_QUICK/
 *.xpt
 *.dat
 *.pt

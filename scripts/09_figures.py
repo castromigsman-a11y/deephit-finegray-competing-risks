@@ -782,6 +782,35 @@ def table_model_spec(rd, model):
     return pd.DataFrame(rows).fillna("")
 
 
+def table_csc_spec(rd):
+    """table s21: the full cause-specific cox model, relative to the reference person"""
+    co = pd.read_csv(os.path.join(rd, "csc_coefficients.csv"))
+    hz = pd.read_csv(os.path.join(rd, "csc_baseline_hazards.csv")).sort_values("month")
+    causes = [("cv", "Cardiovascular death"), ("cancer", "Cancer death"), ("other", "Other death")]
+    rows = []
+    for t in dict.fromkeys(co.term):
+        r = {"Term": term_name(t), "Reference value": f"{co[co.term == t].x_ref.iloc[0]:.6g}"}
+        for cn, lab in causes:
+            c = co[(co.term == t) & (co.cause == cn)].iloc[0]
+            r[lab + ", coefficient"] = f"{c.coef:.6f}"
+            r[lab + ", SE"] = f"{c.se:.6f}"
+        rows.append(r)
+    # reference person's risk from the monthly hazards (product-limit, as in step 10)
+    H = np.vstack([hz[f"H_ref_{cn}"].values for cn, _ in causes])
+    dH = np.diff(H, axis=1)
+    S_prev = np.concatenate([[1.0], np.cumprod(1 - dH.sum(axis=0))[:-1]])
+    F = np.cumsum(S_prev * dH, axis=1)
+    for t in (60, 120):
+        r = {"Term": f"H_ref({t}): reference person's cumulative cause-specific hazard at {t // 12} years"}
+        r2 = {"Term": f"Reference person's {t // 12}-year risk, %"}
+        for k, (cn, lab) in enumerate(causes):
+            r[lab + ", coefficient"] = f"{hz.loc[hz.month == t, f'H_ref_{cn}'].iloc[0]:.6f}"
+            if k < 2:
+                r2[lab + ", coefficient"] = f"{100 * F[k, t - 1]:.3f}"
+        rows += [r, r2]
+    return pd.DataFrame(rows).fillna("")
+
+
 def table_performance(perf, cs):
     rows = []
     for cn in ["cv", "cancer"]:
@@ -1184,6 +1213,15 @@ def main():
                      ". Spline terms are the columns of R's splines::ns(x, knots = interior, Boundary.knots = c(lower, upper)), "
                      "knots fixed from imputation 1 (10th, 50th, 90th percentiles): " + kt,
                      table_model_spec(rd, "fg_spline"), "tableS20_model_fg_spline"))
+    if os.path.exists(os.path.join(rd, "csc_coefficients.csv")):
+        tabs.append(("Table S21. Full cause-specific Cox model (post hoc, TRIPOD+AI item 22): one Cox model per cause "
+                     "of death, linear terms, fitted on the full cohort of each imputation, coefficients averaged over "
+                     "the 10 imputations (Rubin's rules for the SE). With H_k(m | x) = H_ref,k(m) · exp(Σ b_kj (x_j − "
+                     "x_ref,j)) for months m = 1, 2, …, the risk of cause k by month t is F_k(t | x) = Σ_{m≤t} S(m−1) · "
+                     "(H_k(m | x) − H_k(m−1 | x)), with S(m) = Π_{j≤m} (1 − Σ_k ΔH_k(j | x)). The reference person's "
+                     "monthly cumulative hazards H_ref,k(m) for months 0–120 are in models/csc_baseline_hazards.csv; "
+                     "scripts/predict_models.R applies all three regression models",
+                     table_csc_spec(rd), "tableS21_model_csc"))
     md = []
     for title, df, name in tabs:
         df.to_csv(os.path.join(T, name + ".csv"), index=False)
