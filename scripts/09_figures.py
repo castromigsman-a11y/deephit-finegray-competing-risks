@@ -957,8 +957,20 @@ def main():
     sd = seed.assign(Cause=lambda x: x.cause.map(CNAME), Horizon=lambda x: (x.time // 12).astype(str) + " years",
                      **{"IPA SD (points)": lambda x: (100 * x.IPA_seed_sd).round(2), "AUC SD": lambda x: x.AUC_seed_sd.round(4),
                         "Seeds": lambda x: x.n_seeds})
-    tabs.append(("Table S7. DeepHit variability between training seeds (SD over 10 seeds, imputation 1)",
-                 sd[["Cause", "Horizon", "IPA SD (points)", "AUC SD", "Seeds"]], "tableS7_seed_sd"))
+    s7_cols = ["Cause", "Horizon", "IPA SD (points)", "AUC SD", "Seeds"]
+    s7_title = "Table S7. DeepHit variability between training seeds (SD over 10 seeds, imputation 1)"
+    # post hoc: the same seeds with the fit that failed to learn refitted (04 --part refit_degenerate)
+    seed_rf_f = os.path.join(D, "v2_05_evaluation_km_refit", "seed_sd.csv")
+    if os.path.exists(seed_rf_f):
+        rf = pd.read_csv(seed_rf_f).rename(columns={"IPA_seed_sd": "ipa_rf", "AUC_seed_sd": "auc_rf"})[["cause", "time", "ipa_rf", "auc_rf"]]
+        sd = sd.merge(rf, on=["cause", "time"], how="left")
+        sd = sd.rename(columns={"IPA SD (points)": "IPA SD (points), registered fits", "AUC SD": "AUC SD, registered fits"})
+        sd["IPA SD (points), failed fit refitted"] = (100 * sd.ipa_rf).round(2)
+        sd["AUC SD, failed fit refitted"] = sd.auc_rf.round(4)
+        s7_cols = ["Cause", "Horizon", "IPA SD (points), registered fits", "IPA SD (points), failed fit refitted",
+                   "AUC SD, registered fits", "AUC SD, failed fit refitted", "Seeds"]
+        s7_title += "; post hoc, the one seed fit that failed to learn was refitted"
+    tabs.append((s7_title, sd[s7_cols], "tableS7_seed_sd"))
     sgt = sg.copy()
     sgt["Cause"] = sgt.cause.map(CNAME); sgt["Horizon"] = (sgt.time // 12).astype(str) + " years"
     sgt["Subgroup"] = sgt.subgroup.map({"sex": "Sex", "age_group": "Age group", "race_ethnicity": "Race/ethnicity"})
