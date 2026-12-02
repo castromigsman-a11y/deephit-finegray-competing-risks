@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it as below."
+title: "DeepHit vs regression models for competing-risks mortality prediction (NHANES 2005–2018): analysis code"
+type: software
+authors:
+  - family-names: "Machado Castro"
+    given-names: "Miguel Ângelo"
+    email: castromiguelangelo21@gmail.com
+    orcid: "https://orcid.org/0009-0000-4062-7375"
+version: 2.0.0
+date-released: 2026-12-02
+license: MIT
+repository-code: "https://github.com/castromigsman-a11y/deephit-finegray-competing-risks"
+abstract: >-
+  Analysis code for a comparison, with a registered analysis plan
+  (https://osf.io/ahjt4), of DeepHit, Fine-Gray (linear and with splines),
+  cause-specific Cox and age + sex models for predicting 5- and 10-year
+  cardiovascular and cancer death under competing risks in NHANES 2005–2018
+  linked to mortality. It covers data preparation from the raw CDC files,
+  multiple imputation, 5-fold cross-validation with nested tuning for DeepHit,
+  temporal validation, IPCW scoring, calibration, sensitivity analyses,
+  feature importance, the full Fine-Gray model specification, and the
+  figures and tables of the article.
+keywords:
+  - competing risks
+  - Fine-Gray
+  - DeepHit
+  - clinical prediction model
+  - NHANES
+  - TRIPOD+AI
+references:
+  - type: software
+    title: "competing-risks-mortality-nhanes (MSc thesis code, v1.0.0)"
+    authors:
+      - family-names: "Machado Castro"
+        given-names: "Miguel Ângelo"
+    doi: "10.5281/zenodo.23483910"
