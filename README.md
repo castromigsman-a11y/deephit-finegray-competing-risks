@@ -1,6 +1,8 @@
 # DeepHit vs regression models for competing-risks mortality prediction (NHANES 2005–2018)
 
-Code for a pre-registered comparison of a deep-learning competing-risks model (DeepHit) with Fine-Gray, Fine-Gray with splines, cause-specific Cox and an age + sex model. All five predict the 5- and 10-year risk of cardiovascular and cancer death in 36,773 US adults.
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24753399.svg)](https://doi.org/10.5281/zenodo.24753399)
+
+Code for a comparison, with a registered analysis plan, of a deep-learning competing-risks model (DeepHit) with Fine-Gray, Fine-Gray with splines, cause-specific Cox and an age + sex model. All five predict the 5- and 10-year risk of cardiovascular and cancer death in 36,773 US adults.
 
 **Analysis plan registered before any model was fitted:** [osf.io/ahjt4](https://osf.io/ahjt4) (24 November 2026). Changes made after registration will be added to the registration as dated updates.
 
