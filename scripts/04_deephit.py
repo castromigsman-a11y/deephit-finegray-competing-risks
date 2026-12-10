@@ -32,6 +32,13 @@
 #       median sd over all fits, for either cause), refits only those with seed
 #       + 100 (up to 3 tries) and writes a full copy of the predictions with those
 #       folds replaced to <out>_refit/. the original files are not touched.
+#   python scripts/04_deephit.py --max-layers 10 --part tune
+#   python scripts/04_deephit.py --max-layers 10 --part primary
+#       post-hoc sensitivity analysis (not registered; reviewer question about the
+#       search space): the same tuning and primary fits with network depth allowed up
+#       to 10 layers instead of 6. writes to data/v2_04_deephit_km_depth10/, so the
+#       registered results are not touched. then evaluate with
+#       Rscript scripts/05_evaluate.R --dh-dir data/v2_04_deephit_km_depth10 --out v2_05_evaluation_km_depth10
 #   python scripts/04_deephit.py --part final
 #       post-hoc (not registered), for sharing the model: tunes (60 trials) and
 #       fits one network on all of imputation 1, and writes models/deephit_final.pt
@@ -271,6 +278,9 @@ def main():
                     default="all")
     ap.add_argument("--root", default=root)
     ap.add_argument("--quick", action="store_true", help="smoke test only")
+    ap.add_argument("--max-layers", type=int, default=6,
+                    help="largest network depth in the tuning search (registered: 6). any other "
+                         "value is a post-hoc sensitivity analysis and writes to <out>_depth<N>")
     ap.add_argument("--cens", choices=["km", "cycle"], default="km",
                     help="censoring weights in the tuning score: km (default, marginal "
                          "kaplan-meier) or cycle (the registered cycle-stratified version)")
@@ -280,6 +290,10 @@ def main():
     v2 = os.path.join(args.root, "data")
     # km run and the registered cycle run go to different folders, so neither overwrites the other
     name = "v2_04_deephit_km" if args.cens == "km" else "v2_04_deephit"
+    if args.max_layers != 6:
+        if args.part not in ("tune", "primary"):
+            sys.exit("--max-layers is only for --part tune and --part primary (the depth sensitivity analysis)")
+        name += f"_depth{args.max_layers}"
     out = os.path.join(v2, name + "_QUICK" if args.quick else name)
     if args.quick:
         N_TRIALS, MAX_EPOCHS, PATIENCE, N_IMPS, N_SEEDS = 2, 3, 2, 1, 2
@@ -287,6 +301,7 @@ def main():
 
     say("v2_04_deephit |", time.strftime("%Y-%m-%d %H:%M"), "| part:", args.part,
         "| censoring weights:", args.cens,
+        f"| max layers: {args.max_layers}" + (" (POST-HOC SENSITIVITY)" if args.max_layers != 6 else ""),
         "| QUICK TEST" if args.quick else "")
     say("torch", torch.__version__, "| gpu:",
         torch.cuda.get_device_name(0) if torch.cuda.is_available() else "none (cpu)")
@@ -352,7 +367,7 @@ def main():
 
             def objective(trial):
                 p = {
-                    "num_layers": trial.suggest_int("num_layers", 1, 6),
+                    "num_layers": trial.suggest_int("num_layers", 1, args.max_layers),
                     "num_nodes": trial.suggest_categorical("num_nodes", [16, 32, 64, 128, 256]),
                     "dropout": trial.suggest_float("dropout", 0.0, 0.7),
                     "lr": trial.suggest_float("lr", 1e-4, 5e-2, log=True),

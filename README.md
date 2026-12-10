@@ -40,6 +40,7 @@ Options that are not part of the default run:
 
 - `04_deephit.py --cens cycle` and `05_evaluate.R --cens cycle` reproduce the analysis exactly as first registered, with censoring weights stratified by NHANES cycle. Those weights are not valid at 10 years (see the registration updates), so the default is marginal Kaplan-Meier weights.
 - `04_deephit.py --part refit_degenerate`, followed by `05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit`, is a post-hoc sensitivity analysis. It refits only the DeepHit fits that stopped learning.
+- `04_deephit.py --max-layers 10 --part tune`, then `--max-layers 10 --part primary`, followed by `05_evaluate.R --dh-dir data/v2_04_deephit_km_depth10 --out v2_05_evaluation_km_depth10`, is a post-hoc sensitivity analysis of the search space: the same tuning and fits with networks of up to 10 layers instead of 6 (GPU, about 4–5 hours). It writes to its own folders.
 
 **Stopping and resuming.** Steps 3 and 4 skip work that is already finished, so they can be stopped and restarted. `03b_check_warnings.R` is a diagnostic for convergence warnings and is not part of the main pipeline.
 
