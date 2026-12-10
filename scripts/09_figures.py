@@ -941,6 +941,62 @@ def table_tuning_layers(files):
     return pd.DataFrame(rows)
 
 
+def fit_spread(D):
+    """post hoc check (reviewer question): prediction spread of every deephit fit, as used
+    by 04 --part refit_degenerate. per fit (imputation or seed file x fold): sd of the
+    10-year predicted risk in its test fold, divided by the median sd over all fit records,
+    for each cause. the rule flags a fit when either ratio is below 0.1. imputation 1 with
+    seed 1 is the same fit in the imputation set and the seed set (identical files), so it
+    enters the median as the rule did but is plotted once: 95 distinct fits."""
+    dh = os.path.join(D, "v2_04_deephit_km")
+    files = [(f"oof_imp{m:02d}.csv", "imputations", m, m) for m in range(1, 11)] + \
+            [(os.path.join("seeds", f"oof_seed{s:02d}.csv"), "seeds", 1, s) for s in range(1, 11)]
+    rows = []
+    for rel, st, m, s in files:
+        f = os.path.join(dh, rel)
+        if not os.path.exists(f):
+            return None
+        for k, g in pd.read_csv(f).groupby("fold"):
+            rows.append({"set": st, "imp": m, "seed": s, "fold": int(k),
+                         "sd_cv": g.deephit_cv_120.std(), "sd_cancer": g.deephit_cancer_120.std()})
+    d = pd.DataFrame(rows)
+    d["ratio_cv"] = d.sd_cv / d.sd_cv.median()
+    d["ratio_cancer"] = d.sd_cancer / d.sd_cancer.median()
+    d["failed"] = (d.ratio_cv < 0.1) | (d.ratio_cancer < 0.1)
+    # one row per distinct fit: drop the seed-set copy of imputation 1, seed 1
+    return d[~((d.set == "seeds") & (d.seed == 1))].reset_index(drop=True)
+
+
+def fig_fit_spread(sp, out):
+    fig, ax = plt.subplots(figsize=(W1, 1.9))
+    rng = np.random.RandomState(1)
+    for i, (cn, col) in enumerate([("cv", "ratio_cv"), ("cancer", "ratio_cancer")]):
+        y = i + rng.uniform(-0.18, 0.18, len(sp))
+        ok = ~sp.failed
+        ax.plot(sp[col][ok], y[ok], "o", ms=3.2, color=COL["deephit"], alpha=0.6, mec="none")
+        ax.plot(sp[col][~ok], y[~ok], "o", ms=5, mfc="white", mec=INK, mew=1.1, zorder=3)
+    ax.axvline(0.1, color=INK2, ls="--", lw=0.9)
+    ax.text(0.105, 1.42, "rule: 10% of median", fontsize=7, color=INK2, va="center")
+    lo = sp.loc[sp.failed, ["ratio_cv", "ratio_cancer"]].min().min()
+    ax.set_xscale("log")
+    ax.set_xlim(lo / 2, 2)
+    ax.set_xticks([0.03, 0.1, 0.3, 1])
+    ax.set_xticklabels(["0.03", "0.1", "0.3", "1"])
+    ax.set_ylim(-0.5, 1.6)
+    ax.set_yticks([0, 1])
+    ax.set_yticklabels(["Cardiovascular", "Cancer"])
+    ax.grid(axis="y", visible=False)
+    ax.set_xlabel("SD of 10-year predicted risk in the test fold / median over all fits")
+    ok = (~sp.failed).sum()
+    ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=3.2, color=COL["deephit"], alpha=0.6, mec="none",
+                              label=f"Fits that learned (n = {ok})"),
+                       Line2D([], [], ls="", marker="o", ms=5, mfc="white", mec=INK, mew=1.1,
+                              label=f"Failed fits (n = {sp.failed.sum()})")],
+              loc="upper left", bbox_to_anchor=(0, -0.33), ncol=2, handletextpad=0.3, columnspacing=1.2)
+    ax.set_title("Two DeepHit fits stand apart in prediction spread", loc="left")
+    save(fig, out, "figS11_fit_spread")
+
+
 def table_contrasts(con, hyp, seed, con_rf=None):
     """the seed SD (training noise, imputation 1) goes next to every deephit
     difference, as registered; the regression models do not depend on a seed.
@@ -1028,6 +1084,9 @@ def main():
     fig_individual(S, X, pre, SUP)
     fig_subgroups(sg, SUP)
     fig_hr_vs_shap(coef, S, SUP)
+    sp = fit_spread(D)
+    if sp is not None:
+        fig_fit_spread(sp, SUP)
 
     say("\ntables:")
     tabs = []
@@ -1099,6 +1158,16 @@ def main():
                    "AUC SD, registered fits", "AUC SD, failed fit refitted", "Seeds"]
         s7_title += "; post hoc, the one seed fit that failed to learn was refitted"
     tabs.append((s7_title, sd[s7_cols], "tableS7_seed_sd"))
+    if sp is not None:
+        sp_t = sp.assign(Set=lambda x: x.set.map({"imputations": "Imputations (seed = imputation)", "seeds": "Seeds (imputation 1)"}),
+                         **{"SD/median, cardiovascular": lambda x: x.ratio_cv.round(3),
+                            "SD/median, cancer": lambda x: x.ratio_cancer.round(3),
+                            "Failed to learn": lambda x: np.where(x.failed, "yes", "")})
+        sp_t = sp_t.rename(columns={"imp": "Imputation", "seed": "Seed", "fold": "Fold"})
+        tabs.append(("Table S22. Prediction spread of every DeepHit fit (95 distinct fits; post hoc). SD of the 10-year predicted risk "
+                     "in the test fold divided by its median over all fits; a fit failed to learn when either ratio was below 0.1",
+                     sp_t[["Set", "Imputation", "Seed", "Fold", "SD/median, cardiovascular", "SD/median, cancer", "Failed to learn"]],
+                     "tableS22_fit_spread"))
     sgt = sg.copy()
     sgt["Cause"] = sgt.cause.map(CNAME); sgt["Horizon"] = (sgt.time // 12).astype(str) + " years"
     sgt["Subgroup"] = sgt.subgroup.map({"sex": "Sex", "age_group": "Age group", "race_ethnicity": "Race/ethnicity"})
