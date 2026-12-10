@@ -941,9 +941,12 @@ def table_tuning_layers(files):
     return pd.DataFrame(rows)
 
 
-def table_contrasts(con, hyp, seed):
+def table_contrasts(con, hyp, seed, con_rf=None):
     """the seed SD (training noise, imputation 1) goes next to every deephit
-    difference, as registered; the regression models do not depend on a seed"""
+    difference, as registered; the regression models do not depend on a seed.
+    con_rf (post hoc, optional): the same contrasts with the two deephit fits that
+    failed to learn refitted (04 --part refit_degenerate, 05 --dh-dir ..._refit),
+    shown next to every deephit difference"""
     rows = []
     for (h, m, r, met) in CONTRAST_ROWS:
         for cn in ["cv", "cancer"]:
@@ -959,6 +962,11 @@ def table_contrasts(con, hyp, seed):
                              "Difference (95% CI)": fmt_ci(x.est, x.lower, x.upper, d=dec(met)),
                              "DeepHit seed SD": (f"{seed.loc[(cn, t), met]:.{dec(met)}f}" if "deephit" in (m, r) else ""),
                              "Class": x["class"], "Hypothesis verdict": v.iloc[0] if len(v) else ""})
+                if con_rf is not None:
+                    y = con_rf[(con_rf.cause == cn) & (con_rf.time == t) & (con_rf.h == h) & (con_rf.model == m) & (con_rf.ref == r) & (con_rf.metric == met)]
+                    dh = "deephit" in (m, r) and len(y)
+                    rows[-1]["Failed fits refitted: difference (95% CI)"] = fmt_ci(y.iloc[0].est, y.iloc[0].lower, y.iloc[0].upper, d=dec(met)) if dh else ""
+                    rows[-1]["Failed fits refitted: class"] = y.iloc[0]["class"] if dh else ""
     return pd.DataFrame(rows)
 
 
@@ -1027,7 +1035,14 @@ def main():
     t2 = table_performance(perf, cs); tabs.append(("Table 2. Performance in 5-fold cross-validation, pooled over 10 imputations", t2, "table2_performance"))
     sd_ = seed.set_index(["cause", "time"]).rename(columns={"IPA_seed_sd": "IPA", "AUC_seed_sd": "AUC"})[["IPA", "AUC"]]
     sd_["IPA"] *= 100
-    t3 = table_contrasts(con, hyp, sd_); tabs.append(("Table 3. Registered contrasts and hypothesis verdicts", t3, "table3_contrasts"))
+    # post hoc: deephit contrasts with the two failed fits refitted, next to the registered ones
+    rf_dir = os.path.join(D, "v2_05_evaluation_km_refit")
+    con_rf = scale_ipa(pd.read_csv(os.path.join(rf_dir, "contrasts.csv")), ["est", "lower", "upper", "se"]) \
+        if os.path.exists(os.path.join(rf_dir, "contrasts.csv")) else None
+    t3_title = "Table 3. Registered contrasts and hypothesis verdicts"
+    if con_rf is not None:
+        t3_title += "; post hoc, DeepHit contrasts with the two fits that failed to learn refitted"
+    t3 = table_contrasts(con, hyp, sd_, con_rf); tabs.append((t3_title, t3, "table3_contrasts"))
     tt = []
     for cn in ["cv", "cancer"]:
         for m in MODELS:
