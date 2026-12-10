@@ -30,6 +30,8 @@
 #   Rscript scripts/05_evaluate.R --imps 1:2 --no-subgroups      (quick look)
 #   Rscript scripts/05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit
 #       post-hoc: deephit with the degenerate fits refitted (see 04_deephit.py --part refit_degenerate)
+#   Rscript scripts/05_evaluate.R --reg-dir data/v2_11_infold --no-deephit --imps 1:5 --no-subgroups --out v2_05_evaluation_infold
+#       post-hoc: the regression models with imputation done inside each fold (see 11_infold_imputation.R)
 # --dh-dir takes a path (relative to the project folder or absolute); --out a folder name inside data/
 # needs: survival, riskRegression, prodlim, data.table, readr
 #
@@ -88,6 +90,11 @@ stopifnot(CENS %in% c("km", "cycle"))
 dh_dir <- argval("--dh-dir", file.path(root, "data", if (CENS == "km") "v2_04_deephit_km" else "v2_04_deephit"))
 if (!grepl("^(/|[A-Za-z]:)", dh_dir)) dh_dir <- file.path(root, dh_dir)
 do_subgroups <- !("--no-subgroups" %in% args)
+# regression predictions (default: step 3). --reg-dir and --no-deephit are for the
+# post-hoc in-fold imputation analysis (step 11), which has no deephit predictions
+reg_dir <- argval("--reg-dir", file.path(root, "data", "v2_03_oof"))
+if (!grepl("^(/|[A-Za-z]:)", reg_dir)) reg_dir <- file.path(root, reg_dir)
+no_dh <- "--no-deephit" %in% args
 
 v2_dir  <- file.path(root, "data")
 out_dir <- file.path(v2_dir, argval("--out", if (CENS == "km") "v2_05_evaluation_km" else "v2_05_evaluation"))
@@ -115,6 +122,10 @@ CONTRASTS <- rbind(
   data.frame(h = "H4", model = "deephit",   ref = "agesex",    metric = "IPA"),
   data.frame(h = "H5", model = "csc",       ref = "fg",        metric = "IPA"),
   data.frame(h = "H5", model = "csc",       ref = "fg",        metric = "AUC"))
+if (no_dh) {
+  MODELS <- setdiff(MODELS, "deephit")
+  CONTRASTS <- CONTRASTS[CONTRASTS$model != "deephit", ]
+}
 
 
 # --- data -----------------------------------------------------------------
@@ -127,9 +138,13 @@ rm(stacked)
 say("cohort: ", nrow(base), " adults")
 
 load_preds <- function(m) {
-  reg <- fread(file.path(v2_dir, "v2_03_oof", sprintf("oof_imp%02d.csv", m)))
-  dh  <- fread(file.path(dh_dir, sprintf("oof_imp%02d.csv", m)))
-  p <- merge(reg, dh[, !c("imp", "fold")], by = "SEQN")
+  reg <- fread(file.path(reg_dir, sprintf("oof_imp%02d.csv", m)))
+  if (no_dh) {
+    p <- reg
+  } else {
+    dh <- fread(file.path(dh_dir, sprintf("oof_imp%02d.csv", m)))
+    p <- merge(reg, dh[, !c("imp", "fold")], by = "SEQN")
+  }
   p <- p[match(base$SEQN, p$SEQN)]
   stopifnot(identical(p$SEQN, base$SEQN))
   if (anyNA(p)) say("!! imputation ", m, ": missing predictions in ",
@@ -317,7 +332,8 @@ con$threshold <- THR[con$metric]
 con$class <- classify(con$lower, con$upper, con$threshold)
 
 # deephit seed sd (imputation 1, same evaluation as above, deephit only)
-seed_files <- list.files(file.path(dh_dir, "seeds"), pattern = "^oof_seed\\d+\\.csv$", full.names = TRUE)
+seed_files <- if (no_dh) character() else
+  list.files(file.path(dh_dir, "seeds"), pattern = "^oof_seed\\d+\\.csv$", full.names = TRUE)
 seed_sd <- NULL
 if (length(seed_files)) {
   ss <- list()
