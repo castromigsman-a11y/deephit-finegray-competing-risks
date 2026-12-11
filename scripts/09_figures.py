@@ -1026,6 +1026,31 @@ def table_contrasts(con, hyp, seed, con_rf=None):
     return pd.DataFrame(rows)
 
 
+def table_posthoc_contrasts(con, alt, keep, alt_label):
+    """post hoc sensitivity analyses next to the main contrasts: the registered
+    contrasts in `keep` (a function of model and reference), main analysis vs the
+    alternative run (alt), difference and class for each"""
+    rows = []
+    for (h, m, r, met) in CONTRAST_ROWS:
+        if not keep(m, r):
+            continue
+        for cn in ["cv", "cancer"]:
+            for t in (120, 60):
+                sel = lambda d: d[(d.cause == cn) & (d.time == t) & (d.h == h) & (d.model == m) & (d.ref == r) & (d.metric == met)]
+                x, y = sel(con), sel(alt)
+                if not len(x) or not len(y):
+                    continue
+                x, y = x.iloc[0], y.iloc[0]
+                rows.append({"Hypothesis": h, "Contrast": f"{MNAME[m]} vs {MNAME[r]}",
+                             "Metric": "IPA (points)" if met == "IPA" else "AUC",
+                             "Cause": CNAME[cn], "Horizon": f"{t // 12} years",
+                             "Main: difference (95% CI)": fmt_ci(x.est, x.lower, x.upper, d=dec(met)),
+                             "Main: class": x["class"],
+                             f"{alt_label}: difference (95% CI)": fmt_ci(y.est, y.lower, y.upper, d=dec(met)),
+                             f"{alt_label}: class": y["class"]})
+    return pd.DataFrame(rows)
+
+
 def to_md(df, title):
     cols = list(df.columns)
     s = [f"### {title}", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
@@ -1158,6 +1183,18 @@ def main():
                    "AUC SD, registered fits", "AUC SD, failed fit refitted", "Seeds"]
         s7_title += "; post hoc, the one seed fit that failed to learn was refitted"
     tabs.append((s7_title, sd[s7_cols], "tableS7_seed_sd"))
+    # post hoc sensitivity analyses (reviewer questions): deeper search space, imputation inside the folds
+    for sub, fname, title, keep, lab in [
+        ("v2_05_evaluation_km_depth10", "tableS23_depth10",
+         "Table S23. DeepHit contrasts with up to 10 layers in the tuning search (post hoc), next to the main analysis (up to 6 layers)",
+         lambda m, r: "deephit" in (m, r), "Up to 10 layers"),
+        ("v2_05_evaluation_infold", "tableS24_infold",
+         "Table S24. Regression contrasts with the imputation done inside each fold, test part imputed without its outcomes (post hoc, 5 imputations), next to the main analysis",
+         lambda m, r: "deephit" not in (m, r), "Imputed in folds")]:
+        f = os.path.join(D, sub, "contrasts.csv")
+        if os.path.exists(f):
+            alt = scale_ipa(pd.read_csv(f), ["est", "lower", "upper", "se"])
+            tabs.append((title, table_posthoc_contrasts(con, alt, keep, lab), fname))
     if sp is not None:
         sp_t = sp.assign(Set=lambda x: x.set.map({"imputations": "Imputations (seed = imputation)", "seeds": "Seeds (imputation 1)"}),
                          **{"SD/median, cardiovascular": lambda x: x.ratio_cv.round(3),
