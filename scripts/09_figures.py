@@ -1197,8 +1197,8 @@ def main():
             tabs.append((title, table_posthoc_contrasts(con, alt, keep, lab), fname))
     if sp is not None:
         sp_t = sp.assign(Set=lambda x: x.set.map({"imputations": "Imputations (seed = imputation)", "seeds": "Seeds (imputation 1)"}),
-                         **{"SD/median, cardiovascular": lambda x: x.ratio_cv.round(3),
-                            "SD/median, cancer": lambda x: x.ratio_cancer.round(3),
+                         **{"SD/median, cardiovascular": lambda x: x.ratio_cv.map("{:.3f}".format),
+                            "SD/median, cancer": lambda x: x.ratio_cancer.map("{:.3f}".format),
                             "Failed to learn": lambda x: np.where(x.failed, "yes", "")})
         sp_t = sp_t.rename(columns={"imp": "Imputation", "seed": "Seed", "fold": "Fold"})
         tabs.append(("Table S22. Prediction spread of every DeepHit fit (95 distinct fits; post hoc). SD of the 10-year predicted risk "
