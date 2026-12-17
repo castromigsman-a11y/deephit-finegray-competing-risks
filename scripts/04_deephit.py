@@ -34,7 +34,7 @@
 #       folds replaced to <out>_refit/. the original files are not touched.
 #   python scripts/04_deephit.py --max-layers 10 --part tune
 #   python scripts/04_deephit.py --max-layers 10 --part primary
-#       post-hoc sensitivity analysis (not registered; reviewer question about the
+#       post-hoc sensitivity analysis (not registered; checks the
 #       search space): the same tuning and primary fits with network depth allowed up
 #       to 10 layers instead of 6. writes to data/v2_04_deephit_km_depth10/, so the
 #       registered results are not touched. then evaluate with

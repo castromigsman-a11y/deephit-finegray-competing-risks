@@ -1,6 +1,6 @@
 # step 11 - post-hoc sensitivity analysis (not registered): imputation inside each fold
 #
-# reviewer question: the main analysis imputed the full cohort once (step 2), with
+# post hoc check: the main analysis imputed the full cohort once (step 2), with
 # event type and follow-up time as auxiliary predictors, before the folds were
 # made. the test folds' imputed values therefore drew on their own outcomes. this
 # script repeats the regression models with the imputation done inside each fold:

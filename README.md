@@ -4,7 +4,7 @@
 
 Code for a comparison, with a registered analysis plan, of a deep-learning competing-risks model (DeepHit) with Fine-Gray, Fine-Gray with splines, cause-specific Cox and an age + sex model. All five predict the 5- and 10-year risk of cardiovascular and cancer death in 36,773 US adults.
 
-**Analysis plan registered before any model was fitted:** [osf.io/ahjt4](https://osf.io/ahjt4) (24 November 2026). Changes made after registration will be added to the registration as dated updates.
+**Analysis plan registered before any model was fitted to the corrected cohort:** [osf.io/ahjt4](https://osf.io/ahjt4) (24 November 2026). Changes after registration are filed there as dated updates (28 November, 1 December and 11 December 2026).
 
 ## Data
 
@@ -41,6 +41,7 @@ Options that are not part of the default run:
 - `04_deephit.py --cens cycle` and `05_evaluate.R --cens cycle` reproduce the analysis exactly as first registered, with censoring weights stratified by NHANES cycle. Those weights are not valid at 10 years (see the registration updates), so the default is marginal Kaplan-Meier weights.
 - `04_deephit.py --part refit_degenerate`, followed by `05_evaluate.R --dh-dir data/v2_04_deephit_km_refit --out v2_05_evaluation_km_refit`, is a post-hoc sensitivity analysis. It refits only the DeepHit fits that stopped learning.
 - `04_deephit.py --max-layers 10 --part tune`, then `--max-layers 10 --part primary`, followed by `05_evaluate.R --dh-dir data/v2_04_deephit_km_depth10 --out v2_05_evaluation_km_depth10`, is a post-hoc sensitivity analysis of the search space: the same tuning and fits with networks of up to 10 layers instead of 6 (GPU, about 4–5 hours). It writes to its own folders.
+- `12_check_depth10.py` applies the failed-fit rule of Table S22 to the 50 fits of the depth-10 search and prints the depth chosen in each outer fold (post hoc).
 - `11_infold_imputation.R`, followed by `05_evaluate.R --reg-dir data/v2_11_infold --no-deephit --imps 1:5 --no-subgroups --out v2_05_evaluation_infold`, is a post-hoc sensitivity analysis of the imputation: the regression models refitted with the imputation done inside each fold, the test part imputed without its outcomes (CPU, about 1–2 hours). It writes to its own folders.
 
 **Stopping and resuming.** Steps 3 and 4 skip work that is already finished, so they can be stopped and restarted. `03b_check_warnings.R` is a diagnostic for convergence warnings and is not part of the main pipeline.

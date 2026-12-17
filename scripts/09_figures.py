@@ -942,7 +942,7 @@ def table_tuning_layers(files):
 
 
 def fit_spread(D):
-    """post hoc check (reviewer question): prediction spread of every deephit fit, as used
+    """post hoc check: prediction spread of every deephit fit, as used
     by 04 --part refit_degenerate. per fit (imputation or seed file x fold): sd of the
     10-year predicted risk in its test fold, divided by the median sd over all fit records,
     for each cause. the rule flags a fit when either ratio is below 0.1. imputation 1 with
@@ -1183,7 +1183,7 @@ def main():
                    "AUC SD, registered fits", "AUC SD, failed fit refitted", "Seeds"]
         s7_title += "; post hoc, the one seed fit that failed to learn was refitted"
     tabs.append((s7_title, sd[s7_cols], "tableS7_seed_sd"))
-    # post hoc sensitivity analyses (reviewer questions): deeper search space, imputation inside the folds
+    # post hoc sensitivity analyses: deeper search space, imputation inside the folds
     for sub, fname, title, keep, lab in [
         ("v2_05_evaluation_km_depth10", "tableS23_depth10",
          "Table S23. DeepHit contrasts with up to 10 layers in the tuning search (post hoc), next to the main analysis (up to 6 layers)",
