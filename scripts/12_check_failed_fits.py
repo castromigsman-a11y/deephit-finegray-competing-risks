@@ -6,6 +6,8 @@ median SD over all fits of the same run, for either cause (as in 04 --part refit
   - the registered run (cycle-stratified weights): the same design, 95 distinct fits
   - the search with up to 10 layers (Table S23): imputations 1-10, 50 fits
   - temporal validation: imputations 1-10, 10 fits
+  - the sensitivity analyses: winsorised predictors (imputations 1-10, 50 fits) and complete cases (5 fits),
+    with one median over the 55 fits, as in 07a_sensitivity_deephit.py
 Prints the number of failed fits and the lowest ratio in each run, the seed, fold and imputation of
 every failed fit, and the depth chosen in each outer fold of the depth-10 search.
 Imputation 1 with seed 1 is in both sets of a run: it enters the median twice, as in Table S22, but is
@@ -21,9 +23,11 @@ DATA = "data"
 CV, CANCER = "deephit_cv_120", "deephit_cancer_120"
 
 
-def spread(pattern, seeds=None):
+def spread(patterns, seeds=None):
     """prediction spread of every distinct fit in a run, relative to the median of the run"""
-    files = [(f, "imputation") for f in sorted(glob.glob(os.path.join(DATA, pattern)))]
+    if isinstance(patterns, str):
+        patterns = [patterns]
+    files = [(f, "imputation") for p in patterns for f in sorted(glob.glob(os.path.join(DATA, p)))]
     if seeds:
         files += [(f, "seed") for f in sorted(glob.glob(os.path.join(DATA, seeds)))]
     rows = []
@@ -46,6 +50,9 @@ RUNS = [
     ("registered run", "v2_04_deephit/oof_imp*.csv", "v2_04_deephit/seeds/oof_seed*.csv", 95),
     ("up to 10 layers", "v2_04_deephit_km_depth10/oof_imp*.csv", None, 50),
     ("temporal validation", "v2_06_temporal/deephit/pred_imp*.csv", None, 10),
+    ("sensitivity analyses (winsorised, complete cases)",
+     ["v2_07_sensitivity/deephit/winsorised/pred_imp*.csv", "v2_07_sensitivity/deephit/complete_case/pred_imp*.csv"],
+     None, 55),
 ]
 for name, imps, seeds, expected in RUNS:
     s = spread(imps, seeds)
