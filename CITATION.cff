@@ -7,13 +7,13 @@ authors:
     given-names: "Miguel Ângelo"
     email: castromiguelangelo21@gmail.com
     orcid: "https://orcid.org/0009-0000-4062-7375"
-version: 2.2.1
+version: 2.2.2
 doi: 10.5281/zenodo.24753399
 identifiers:
   - type: doi
     value: 10.5281/zenodo.24753399
     description: "All versions (concept DOI)"
-date-released: 2026-12-17
+date-released: 2026-12-24
 license: MIT
 repository-code: "https://github.com/castromigsman-a11y/deephit-finegray-competing-risks"
 abstract: >-

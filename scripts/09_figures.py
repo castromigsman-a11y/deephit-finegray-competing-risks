@@ -905,7 +905,7 @@ def tables_exploratory(ex):
     en = pd.read_csv(os.path.join(ex, "ensemble.csv"))
     ec = pd.read_csv(os.path.join(ex, "ensemble_contrasts.csv"))
     EN = {**MNAME, "deephit": "DeepHit (seed 1, registered fit)", "deephit_ensemble": "DeepHit, mean of 10 seeds",
-          "deephit_ensemble_refit": "DeepHit, mean of 10 seeds (degenerate fit refitted)"}
+          "deephit_ensemble_refit": "DeepHit, mean of 10 seeds (failed fit refitted)"}
     rows = []
     for (cn, t), g in en.groupby(["cause", "time"], sort=False):
         for _, x in g.iterrows():
